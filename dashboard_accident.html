@@ -538,7 +538,8 @@ function loadData(){
         o.nopol = (o.nopol||'').toString().trim();
         o.lokasi = (o.lokasi||'').toString().trim();
         o.namaHub = (o.namaHub||'').toString().trim();
-        o.tkp = (o.tkp||'').toString().replace(/\s+/g,' ').trim();   // lokasi kejadian sebenarnya (teks bebas)
+        // lokasi kejadian sebenarnya (teks bebas) → seragamkan: huruf kapital semua seperti Site MPP, spasi setelah titik/koma
+        o.tkp = (o.tkp||'').toString().toUpperCase().replace(/([.,])(?=\S)/g,'$1 ').replace(/\s+/g,' ').trim();
         o.dcSite = (o.dcSite||'').toString().trim();
         // Untuk lokasi HUB: tampilkan "HUB HCI – Tangerang" bila kolom Nama Hub tersedia
         o.lokasiDetail = o.lokasi;
@@ -1212,7 +1213,7 @@ function buildTableSlides(rows, per){
     const chunk = sorted.slice(p*PER, (p+1)*PER);
     let body = chunk.map(r=>`<tr>
       <td class="c">${esc(r.faktor||'-')}</td><td class="c">${esc(r.kategori||'-')}</td><td class="c">${esc(r.nik||'-')}</td>
-      <td><button class="s-name-link" onclick="openCase(${RAW.indexOf(r)})" title="Lihat deskripsi kejadian">${esc(titleCase(r.nama)||'-')}</button></td><td class="c">${esc(r.nopol)}${r.unitLain&&r.unitLain.length?`<div style="font-size:10px;color:#6b7596">+${esc(r.unitLain.map(u=>u.nopol).join(', +'))}</div>`:''}</td><td class="c">${esc(r.lokasiDetail||'-')}</td><td class="c" style="overflow-wrap:anywhere">${esc((r.tkp||'-').replace(/,(?=\S)/g,', '))}</td>
+      <td><button class="s-name-link" onclick="openCase(${RAW.indexOf(r)})" title="Lihat deskripsi kejadian">${esc(titleCase(r.nama)||'-')}</button></td><td class="c">${esc(r.nopol)}${r.unitLain&&r.unitLain.length?`<div style="font-size:10px;color:#6b7596">+${esc(r.unitLain.map(u=>u.nopol).join(', +'))}</div>`:''}</td><td class="c">${esc(r.lokasiDetail||'-')}</td><td class="c" style="overflow-wrap:anywhere">${esc(r.tkp||'-')}</td>
       <td class="num">${fmtNum(r.orPanel)}</td><td class="num">${fmtNum(r.biayaPenanganan)}</td><td class="num">${fmtNum(r.biayaLain)}</td>
       <td class="num"><b>${fmtNum(r.amount)}</b></td><td class="ket">${esc(r.keterangan || r.faktorPenyebab || '-')}</td></tr>`).join('');
     if(!chunk.length) body = `<tr><td colspan="12" class="c" style="padding:30px;color:#6b7596">Tidak ada kasus pada periode ini</td></tr>`;
