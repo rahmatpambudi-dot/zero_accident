@@ -682,11 +682,19 @@ if(window.ChartDataLabels) Chart.register(ChartDataLabels);
 const LABEL_FMT = {
   chartTopArmada: v => fmtIDR(v)
 };
+// Label "jumlah (kontribusi%)" — total diambil dari dataset._pctTotal (semua case, bukan hanya yg tampil)
+function pctOf(v, total){ return total ? (v/total*100).toFixed(1).replace('.',',') + '%' : '0%'; }
+const fmtCountPct = (v, ctx) => v + ' (' + pctOf(v, ctx && ctx.dataset._pctTotal) + ')';
+LABEL_FMT.chartFaktor = fmtCountPct;
+LABEL_FMT.chartActivity = fmtCountPct;
+LABEL_FMT.chartLokasi = fmtCountPct;
+LABEL_FMT.chartTopArmada = (v, ctx) => fmtIDR(v) + ' (' + pctOf(v, ctx && ctx.dataset._pctTotal) + ')';
+const pctTooltip = { callbacks:{ label:(c)=> ' ' + c.raw + ' case (' + pctOf(c.raw, c.dataset._pctTotal) + ')' } };
 function buildDataLabels(id, config){
   const type = config.type;
   const horizontal = config.options && config.options.indexAxis === 'y';
   const fmt = LABEL_FMT[id] || (v => v);
-  const base = { font:{ family:"'Plus Jakarta Sans',sans-serif", weight:'700', size:11 }, formatter:(v)=>fmt(v) };
+  const base = { font:{ family:"'Plus Jakarta Sans',sans-serif", weight:'700', size:11 }, formatter:(v,ctx)=>fmt(v,ctx) };
 
   if(type==='doughnut' || type==='pie'){
     return Object.assign(base, {
@@ -863,7 +871,10 @@ function render(){
   // Lokasi bar
   const lokCount = countBy(rows,'lokasiDetail');
   const lokSorted = Object.entries(lokCount).sort((a,b)=>b[1]-a[1]);
-  upsertChart('chartLokasi', { type:'bar', data:{ labels:lokSorted.map(x=>x[0]), datasets:[{label:'Case', data:lokSorted.map(x=>x[1]), backgroundColor:'#2f5bff'}]}, options:{indexAxis:'y', plugins:{legend:{display:false}}, scales:{x:{beginAtZero:true}}} });
+  // tinggi wrapper menyesuaikan jumlah lokasi supaya semua nama terbaca
+  document.getElementById('chartLokasi').parentElement.style.height = Math.max(260, lokSorted.length*22 + 50) + 'px';
+  upsertChart('chartLokasi', { type:'bar', data:{ labels:lokSorted.map(x=>x[0]), datasets:[{label:'Case', data:lokSorted.map(x=>x[1]), backgroundColor:'#2f5bff', _pctTotal:Object.values(lokCount).reduce((a,b)=>a+b,0)}]}, options:{maintainAspectRatio:false, indexAxis:'y', plugins:{legend:{display:false}, tooltip:pctTooltip}, scales:{x:{beginAtZero:true}, y:{ticks:{autoSkip:false}}}} });
+  charts.chartLokasi.options.scales.x.grace = '30%'; charts.chartLokasi.update();
 
   // Shift
   const shiftOrder = ['Pagi','Siang','Sore','Malam'];
@@ -873,12 +884,14 @@ function render(){
   // Faktor Pareto
   const faktorCount = countBy(rows,'faktorPenyebab');
   const faktorSorted = Object.entries(faktorCount).sort((a,b)=>b[1]-a[1]).slice(0,10);
-  upsertChart('chartFaktor', { type:'bar', data:{ labels:faktorSorted.map(x=>x[0]), datasets:[{label:'Case', data:faktorSorted.map(x=>x[1]), backgroundColor:'#ea580c'}]}, options:{indexAxis:'y', plugins:{legend:{display:false}}, scales:{x:{beginAtZero:true}}} });
+  upsertChart('chartFaktor', { type:'bar', data:{ labels:faktorSorted.map(x=>x[0]), datasets:[{label:'Case', data:faktorSorted.map(x=>x[1]), backgroundColor:'#ea580c', _pctTotal:Object.values(faktorCount).reduce((a,b)=>a+b,0)}]}, options:{indexAxis:'y', plugins:{legend:{display:false}, tooltip:pctTooltip}, scales:{x:{beginAtZero:true}}} });
+  charts.chartFaktor.options.scales.x.grace = '30%'; charts.chartFaktor.update();
 
   // Fleet activity
   const actCount = countBy(rows,'fleetActivity');
   const actSorted = Object.entries(actCount).sort((a,b)=>b[1]-a[1]);
-  upsertChart('chartActivity', { type:'bar', data:{ labels:actSorted.map(x=>x[0]), datasets:[{label:'Case', data:actSorted.map(x=>x[1]), backgroundColor:'#7c3aed'}]}, options:{indexAxis:'y', plugins:{legend:{display:false}}, scales:{x:{beginAtZero:true}}} });
+  upsertChart('chartActivity', { type:'bar', data:{ labels:actSorted.map(x=>x[0]), datasets:[{label:'Case', data:actSorted.map(x=>x[1]), backgroundColor:'#7c3aed', _pctTotal:Object.values(actCount).reduce((a,b)=>a+b,0)}]}, options:{indexAxis:'y', plugins:{legend:{display:false}, tooltip:pctTooltip}, scales:{x:{beginAtZero:true}}} });
+  charts.chartActivity.options.scales.x.grace = '30%'; charts.chartActivity.update();
 
   // Trend biaya accident per bulan (stacked) — pakai trendRows
   const costM = { or:{}, pen:{}, lain:{} };
@@ -898,7 +911,8 @@ function render(){
   // Top 10 armada by total biaya
   const armadaCost = sumBy(rows,'nopol','amount');
   const armadaSorted = Object.entries(armadaCost).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,10);
-  upsertChart('chartTopArmada', { type:'bar', data:{ labels:armadaSorted.map(x=>x[0]), datasets:[{label:'Biaya', data:armadaSorted.map(x=>x[1]), backgroundColor:'#db2777'}]}, options:{maintainAspectRatio:false, indexAxis:'y', plugins:{legend:{display:false}, tooltip:{callbacks:{label:(c)=>fmtRp(c.raw)}}}, scales:{x:{beginAtZero:true, ticks:{callback:v=>fmtIDR(v)}}}} });
+  upsertChart('chartTopArmada', { type:'bar', data:{ labels:armadaSorted.map(x=>x[0]), datasets:[{label:'Biaya', data:armadaSorted.map(x=>x[1]), backgroundColor:'#db2777', _pctTotal:Object.values(armadaCost).reduce((a,b)=>a+(b>0?b:0),0)}]}, options:{maintainAspectRatio:false, indexAxis:'y', plugins:{legend:{display:false}, tooltip:{callbacks:{label:(c)=>fmtRp(c.raw) + ' (' + pctOf(c.raw, c.dataset._pctTotal) + ' dari total biaya)'}}}, scales:{x:{beginAtZero:true, ticks:{callback:v=>fmtIDR(v)}}}} });
+  charts.chartTopArmada.options.scales.x.grace = '40%'; charts.chartTopArmada.update();
 
   renderTable(rows);
   renderRecurring(rows);
