@@ -340,7 +340,7 @@
         </div>
         <div class="card" style="margin-top:14px"><h3>Trend Ditabrak vs Nabrak per Bulan</h3><p class="hint">Jumlah case Ditabrak dan Nabrak tiap bulan sejak awal tahun hingga akhir periode terpilih</p><div class="chart-wrap"><canvas id="chartTrendKategori"></canvas></div></div>
         <div class="grid-2" style="margin-top:14px">
-          <div class="card"><h3>Jumlah Accident per Lokasi</h3><p class="hint">Diurutkan dari terbanyak</p><div class="chart-wrap"><canvas id="chartLokasi"></canvas></div></div>
+          <div class="card"><h3>Jumlah Accident per Site MPP</h3><p class="hint">Site asal MPP/armada (kolom LOKASI), diurutkan dari terbanyak</p><div class="chart-wrap"><canvas id="chartLokasi"></canvas></div></div>
           <div class="card"><h3>Distribusi per Shift</h3><p class="hint">Pagi / Siang / Sore / Malam</p><div class="chart-wrap"><canvas id="chartShift"></canvas></div></div>
         </div>
         <div class="grid-2" style="margin-top:14px">
@@ -373,7 +373,8 @@
                   <th data-key="tgl">Tanggal</th>
                   <th data-key="nopol">Nopol</th>
                   <th data-key="nama">Nama Karyawan</th>
-                  <th data-key="lokasi">Lokasi</th>
+                  <th data-key="lokasi">Site MPP</th>
+                  <th data-key="tkp">TKP (Lokasi Kejadian)</th>
                   <th data-key="faktorPenyebab">Faktor Penyebab</th>
                   <th data-key="severity">Severity</th>
                   <th data-key="kategori">Kategori</th>
@@ -391,7 +392,7 @@
           <div class="table-scroll">
             <table>
               <thead>
-                <tr><th>Nopol</th><th>Lokasi Terakhir</th><th>Jumlah Case</th><th>Total Biaya Accident</th></tr>
+                <tr><th>Nopol</th><th>Site MPP</th><th>Jumlah Case</th><th>Total Biaya Accident</th></tr>
               </thead>
               <tbody id="recurringBody"></tbody>
             </table>
@@ -403,7 +404,7 @@
           <div class="table-scroll">
             <table>
               <thead>
-                <tr><th>Nama Driver</th><th>NIK</th><th>Lokasi Terakhir</th><th>Jumlah Case</th><th>Nopol</th><th>Total Biaya Accident</th></tr>
+                <tr><th>Nama Driver</th><th>NIK</th><th>Site MPP</th><th>Jumlah Case</th><th>Nopol</th><th>Total Biaya Accident</th></tr>
               </thead>
               <tbody id="recurringDriverBody"></tbody>
             </table>
@@ -500,6 +501,7 @@ const FIELD_MAP = {
   leadTime:'lead time', hargaSewa:'harga sewa', estDowntime:'est. downtime', orPanel:'or/panel',
   amount:'amount', noted:'noted', statusCase:'status penyelesaian case', statusUnit:'status perbaikan unit',
   biayaPenanganan:'biaya penanganan', biayaLain:'biaya lain-lain', keterangan:'keterangan',
+  tkp:'tkp', dcSite:'dc site',
   namaHub:'nama hub'   // kolom opsional: nama hub spesifik (mis. Tangerang, Bintaro)
 };
 
@@ -536,6 +538,8 @@ function loadData(){
         o.nopol = (o.nopol||'').toString().trim();
         o.lokasi = (o.lokasi||'').toString().trim();
         o.namaHub = (o.namaHub||'').toString().trim();
+        o.tkp = (o.tkp||'').toString().replace(/\s+/g,' ').trim();   // lokasi kejadian sebenarnya (teks bebas)
+        o.dcSite = (o.dcSite||'').toString().trim();
         // Untuk lokasi HUB: tampilkan "HUB HCI – Tangerang" bila kolom Nama Hub tersedia
         o.lokasiDetail = o.lokasi;
         if(hasHubCol && /^hub\b/i.test(o.lokasi)) o.lokasiDetail = o.lokasi + ' – ' + (o.namaHub || 'Belum diisi');
@@ -556,6 +560,7 @@ function loadData(){
         if(o.kategori==='Lainnya' && /cuaca|hujan|angin|banjir|longsor|gempa|bencana|pohon tumbang|tertimpa pohon|tertimpa batang/i.test((o.faktorPenyebab||'')+' '+(o.penyebabAccident||'')+' '+(o.deskripsi||''))) o.kategori = 'Force Majeure';
         return o;
       }).filter(r => r.nopol); // buang baris kosong
+      RAW = mergeSameIncident(RAW);
       buildSidebar();
       populateBulanFilter();
       document.getElementById('updatedAt').textContent = 'Update: ' + new Date().toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -567,6 +572,24 @@ function loadData(){
       document.getElementById('loadingMsg').textContent = 'Gagal memuat data. Cek koneksi CSV_URL. (' + err + ')';
     }
   });
+}
+
+// Satu kejadian kadang tercatat 2 baris (mis. unit kita + unit yang ditabrak, A8658ZF & A8606ZF 14 Nov).
+// Aturan: tanggal kejadian + NIK driver sama = 1 kejadian, ikut Site MPP driver.
+// Baris pertama jadi acuan, biaya dijumlah, nopol lain dicatat sebagai unit terlibat. Sheet tidak diubah.
+function mergeSameIncident(rows){
+  const out = [], seen = {};
+  rows.forEach(r => {
+    const who = (!r.isExternal && r.nik) ? r.nik.toUpperCase() : '';
+    const day = r.tglDate ? r.tglDate.toDateString() : (r.tgl||'').trim();
+    const key = who && day ? day + '|' + who : null;
+    const base = key && seen[key];
+    if(!base){ r.unitLain = []; r.nopolLabel = r.nopol; if(key) seen[key] = r; out.push(r); return; }
+    ['orPanel','biayaPenanganan','biayaLain','amount'].forEach(f => base[f] = (base[f]||0) + (r[f]||0));
+    base.unitLain.push({ nopol:r.nopol, type:r.type, statusUnit:r.statusUnit, amount:r.amount, tkp:r.tkp, noted:r.noted });
+    base.nopolLabel = base.nopol + ' (+' + base.unitLain.map(u=>u.nopol).join(', +') + ')';
+  });
+  return out;
 }
 
 function buildSidebar(){
@@ -933,9 +956,10 @@ function renderTable(rows){
   document.getElementById('tableBody').innerHTML = filtered.map(r => `
     <tr>
       <td>${r.tgl||'-'}</td>
-      <td class="mono"><button class="nopol-link" onclick="openCase(${RAW.indexOf(r)})" title="Lihat kronologi">${esc(r.nopol||'-')}</button></td>
+      <td class="mono"><button class="nopol-link" onclick="openCase(${RAW.indexOf(r)})" title="Lihat kronologi">${esc(r.nopolLabel||r.nopol||'-')}</button></td>
       <td>${r.nama||'-'}</td>
       <td>${r.lokasiDetail||'-'}</td>
+      <td>${esc(r.tkp||'-')}</td>
       <td>${r.faktorPenyebab||'-'}</td>
       <td>${severityBadge(r.severity)}</td>
       <td>${esc(r.kategori||'-')}</td>
@@ -1117,7 +1141,7 @@ function buildSlide1(rows, trendRows, per){
   const locHtml = shown.map(([k,v])=>{
     const parts = []; if(v.i) parts.push(`${v.i} Case Internal`); if(v.e) parts.push(`${v.e} Case External`);
     return `<b>${esc(shortLoc(k))}</b><span>: ${parts.join(',<br>') || v.t+' Case'}</span>`;
-  }).join('') + (locs.length>8 ? `<span style="grid-column:1/-1;color:#6b7596">+ ${locs.length-8} lokasi lainnya</span>` : '');
+  }).join('') + (locs.length>8 ? `<span style="grid-column:1/-1;color:#6b7596">+ ${locs.length-8} site lainnya</span>` : '');
 
   const endMonthLabel = per.month.split(' ')[0];
   return `<section class="slide">
@@ -1153,7 +1177,7 @@ function buildSlide1(rows, trendRows, per){
           <div class="pill2">Total kejadian: ${n} Case</div>
           <div class="fx"><span class="dot" style="background:${C_INT}"></span><span><b>Faktor Internal:</b> ${nInt} kasus (${pInt}%)</span></div>
           <div class="fx"><span class="dot" style="background:${C_EXT}"></span><span><b>Faktor Eksternal:</b> ${nExt} kasus (${pExt}%)</span></div>
-          <div class="pill2" style="margin-top:4px">Noted per lokasi :</div>
+          <div class="pill2" style="margin-top:4px">Noted per Site MPP :</div>
           <div class="loc">${locHtml || '<span>-</span>'}</div>
         </div>
       </div>
@@ -1181,18 +1205,18 @@ function buildTableSlides(rows, per){
     <div class="k2" style="background:#fef6e7;border-color:#f5a300"><div class="ic" style="background:#f5a300">${ICONS.wrench}</div><div><div class="l">Biaya Penanganan</div><div class="v" style="color:#e08a00">${fmtRp(sPen)}</div><div class="sub">Incl. biaya lain-lain</div></div></div>
     <div class="k2" style="background:#eef3fd;border-color:#1d3fa8"><div class="ic" style="background:#1d3fa8">${ICONS.coins2}</div><div><div class="l">Total Biaya Accident</div><div class="v" style="color:#0e1a45">${fmtRp(sAmt)}</div><div class="sub">IDR Amount</div></div></div>
   </div>`;
-  const colg = `<colgroup><col style="width:68px"><col style="width:74px"><col style="width:72px"><col style="width:130px"><col style="width:82px"><col style="width:132px"><col style="width:88px"><col style="width:96px"><col style="width:88px"><col style="width:96px"><col></colgroup>`;
-  const thead = `<thead><tr><th>FAKTOR</th><th>KATEGORI</th><th>NIK</th><th>NAMA KARYAWAN</th><th>NOPOL</th><th>LOKASI</th><th>OR/Panel</th><th>Biaya Penanganan</th><th>Biaya Lain-lain</th><th>Amount</th><th>Keterangan</th></tr></thead>`;
+  const colg = `<colgroup><col style="width:68px"><col style="width:74px"><col style="width:72px"><col style="width:130px"><col style="width:96px"><col style="width:120px"><col style="width:120px"><col style="width:88px"><col style="width:96px"><col style="width:88px"><col style="width:96px"><col></colgroup>`;
+  const thead = `<thead><tr><th>FAKTOR</th><th>KATEGORI</th><th>NIK</th><th>NAMA KARYAWAN</th><th>NOPOL</th><th>SITE MPP</th><th>TKP (LOKASI KEJADIAN)</th><th>OR/Panel</th><th>Biaya Penanganan</th><th>Biaya Lain-lain</th><th>Amount</th><th>Keterangan</th></tr></thead>`;
   let out = '';
   for(let p=0;p<pages;p++){
     const chunk = sorted.slice(p*PER, (p+1)*PER);
     let body = chunk.map(r=>`<tr>
       <td class="c">${esc(r.faktor||'-')}</td><td class="c">${esc(r.kategori||'-')}</td><td class="c">${esc(r.nik||'-')}</td>
-      <td><button class="s-name-link" onclick="openCase(${RAW.indexOf(r)})" title="Lihat deskripsi kejadian">${esc(titleCase(r.nama)||'-')}</button></td><td class="c">${esc(r.nopol)}</td><td class="c">${esc(r.lokasiDetail||'-')}</td>
+      <td><button class="s-name-link" onclick="openCase(${RAW.indexOf(r)})" title="Lihat deskripsi kejadian">${esc(titleCase(r.nama)||'-')}</button></td><td class="c">${esc(r.nopol)}${r.unitLain&&r.unitLain.length?`<div style="font-size:10px;color:#6b7596">+${esc(r.unitLain.map(u=>u.nopol).join(', +'))}</div>`:''}</td><td class="c">${esc(r.lokasiDetail||'-')}</td><td class="c" style="overflow-wrap:anywhere">${esc((r.tkp||'-').replace(/,(?=\S)/g,', '))}</td>
       <td class="num">${fmtNum(r.orPanel)}</td><td class="num">${fmtNum(r.biayaPenanganan)}</td><td class="num">${fmtNum(r.biayaLain)}</td>
       <td class="num"><b>${fmtNum(r.amount)}</b></td><td class="ket">${esc(r.keterangan || r.faktorPenyebab || '-')}</td></tr>`).join('');
-    if(!chunk.length) body = `<tr><td colspan="11" class="c" style="padding:30px;color:#6b7596">Tidak ada kasus pada periode ini</td></tr>`;
-    if(p===pages-1) body += `<tr class="tot"><td colspan="5" style="background:#fff !important;border:0"></td><td class="c">Total</td><td class="num">${fmtNum(sOr)}</td><td class="num">${fmtNum(sPenOnly)}</td><td class="num">${fmtNum(sLain)}</td><td class="num">${fmtNum(sAmt)}</td><td></td></tr>`;
+    if(!chunk.length) body = `<tr><td colspan="12" class="c" style="padding:30px;color:#6b7596">Tidak ada kasus pada periode ini</td></tr>`;
+    if(p===pages-1) body += `<tr class="tot"><td colspan="6" style="background:#fff !important;border:0"></td><td class="c">Total</td><td class="num">${fmtNum(sOr)}</td><td class="num">${fmtNum(sPenOnly)}</td><td class="num">${fmtNum(sLain)}</td><td class="num">${fmtNum(sAmt)}</td><td></td></tr>`;
     out += `<section class="slide">
       <div class="s-band"><h2><em>S</em>UMMARY COST IMPACT — ACCIDENT ${esc(per.month)}${pages>1?` <span style="font-size:15px;font-weight:600;color:#c9d2f2">(${p+1}/${pages})</span>`:''}</h2><p>Estimation Cost Periode ${esc(per.label)}</p></div>
       ${kpis}
@@ -1295,7 +1319,7 @@ function openCase(i){
   const kv = (k,x) => `<div class="cm-kv"><span>${k}</span><b>${v(x)}</b></div>`;
   const rp = n => n ? fmtIDR(n) : '-';
   document.getElementById('cmNopol').textContent = r.nopol + (r.code ? ' · ' + r.code : '');
-  document.getElementById('cmSub').textContent = [r.tgl, r.lokasiDetail, r.type].filter(Boolean).join('  •  ');
+  document.getElementById('cmSub').textContent = [r.tgl, r.tkp ? 'TKP: ' + r.tkp : '', r.lokasiDetail ? 'Site MPP: ' + r.lokasiDetail : '', r.type].filter(Boolean).join('  •  ');
   // Riwayat case lain untuk nopol yang sama (seluruh data, tidak terpengaruh filter)
   const hist = RAW.map((x,j)=>({x,j})).filter(o=>o.x.nopol===r.nopol)
     .sort((a,b)=>(b.x.tglDate?b.x.tglDate.getTime():0)-(a.x.tglDate?a.x.tglDate.getTime():0));
@@ -1310,6 +1334,7 @@ function openCase(i){
     <div class="cm-sec">Detail Case</div>
     <div class="cm-grid">
       ${kv('Driver', titleCase(r.nama))}${kv('NIK', r.nik)}
+      ${kv('Site MPP', r.lokasiDetail)}${kv('TKP (Lokasi Kejadian)', r.tkp)}
       ${kv('Faktor Penyebab', r.faktorPenyebab)}${kv('Faktor', r.faktor)}
       ${kv('Kategori', r.kategori)}${kv('Severity', r.severity)}
       ${kv('Masuk Bengkel', r.tglMasuk)}${kv('Keluar Bengkel', r.tglKeluar)}
@@ -1322,6 +1347,7 @@ function openCase(i){
       <div><span>Lain-lain</span><b>${rp(r.biayaLain)}</b></div>
       <div><span>Total Amount</span><b>${rp(r.amount)}</b></div>
     </div>
+    ${r.unitLain && r.unitLain.length ? `<div class="cm-sec">Unit Lain Terlibat (dihitung 1 kejadian)</div>${r.unitLain.map(u=>`<div><b>${esc(u.nopol)}</b>${u.type?' · '+esc(u.type):''} — Status perbaikan: ${esc(u.statusUnit||'-')} — Biaya: ${rp(u.amount)} (sudah masuk Total Amount)</div>`).join('')}` : ''}
     ${r.noted && String(r.noted).trim() ? `<div class="cm-sec">Catatan</div><div>${esc(r.noted)}</div>` : ''}
     <div class="cm-sec">Riwayat Armada Ini (${hist.length} case)</div>
     ${histHtml}`;
