@@ -1221,7 +1221,7 @@ function renderSlides(){
 
   // Trend: dari bulan pertama berdata s.d. akhir periode
   const months = MONTH_ORDER.filter(m => trendRows.some(r=>r.bulan===m));
-  const mLabel = m => { const d=bulanKeyToDate(m); return d ? MONTH_FULL_ID[d.mIdx] : m; };
+  const mLabel = m => { const d=bulanKeyToDate(m); return d ? MONTH_ABBR_ID[d.mIdx] : m; }; // 3 huruf supaya label sumbu tidak numpuk
   const ext = months.map(m=>trendRows.filter(r=>r.bulan===m && isExt(r)).length);
   const int = months.map(m=>trendRows.filter(r=>r.bulan===m && isInt(r)).length);
   const tot = months.map(m=>trendRows.filter(r=>r.bulan===m).length);
