@@ -230,6 +230,19 @@
   /* ===== Modal Kronologi ===== */
   .nopol-link{color:var(--accent);font-weight:700;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px;background:none;border:0;padding:0;font:inherit}
   .nopol-link:hover{color:var(--navy)}
+  .dr-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+  .dr-sum div{background:#f6f8fd;border-radius:10px;padding:10px 12px}
+  .dr-sum span{display:block;font-size:11px;color:var(--muted);font-weight:600}
+  .dr-sum b{font-size:18px}
+  .dr-flag{border-radius:8px;padding:8px 12px;font-size:12.5px;font-weight:600;margin-bottom:4px}
+  .dr-flag.red{background:#fee2e2;color:#b91c1c}
+  .dr-flag.amber{background:#fef3c7;color:#b45309}
+  .dr-flag.green{background:#dcfce7;color:#15803d}
+  .badge.nabrak{background:#fee2e2;color:#b91c1c}
+  .badge.ditabrak{background:#fef3c7;color:#b45309}
+  .rc-detail{margin-top:10px;background:#f6f8fd;border-radius:10px;padding:10px 14px;font-size:12.5px}
+  .rc-detail .rc-h{font-weight:700;margin-bottom:4px}
+  .rc-detail .rc-r{display:flex;justify-content:space-between;gap:12px;color:var(--muted);padding:2px 0}
   .cm-overlay{position:fixed;inset:0;background:rgba(14,26,69,.45);z-index:50;display:none;align-items:flex-start;justify-content:center;padding:40px 16px;overflow-y:auto}
   .cm-overlay.open{display:flex}
   .cm-box{background:#fff;border-radius:14px;width:100%;max-width:760px;box-shadow:0 20px 60px rgba(14,26,69,.3);overflow:hidden}
@@ -335,22 +348,27 @@
 
         <div class="section-title">Trend &amp; Distribusi Kejadian</div>
         <div class="grid-2">
-          <div class="card"><h3>Trend Accident per Bulan</h3><p class="hint">Jumlah case per bulan sejak awal tahun hingga akhir periode terpilih</p><div class="chart-wrap"><canvas id="chartTrend"></canvas></div></div>
+          <div class="card"><h3>Trend Accident per Bulan</h3><p class="hint">Total case, Nabrak &amp; Ditabrak per bulan sejak awal tahun hingga akhir periode terpilih</p><div class="chart-wrap"><canvas id="chartTrend"></canvas></div></div>
           <div class="card"><h3>Kategori Kejadian</h3><p class="hint">Nabrak vs Ditabrak vs Force Majeure</p><div class="chart-wrap"><canvas id="chartKategori"></canvas></div></div>
         </div>
-        <div class="card" style="margin-top:14px"><h3>Trend Ditabrak vs Nabrak per Bulan</h3><p class="hint">Jumlah case Ditabrak dan Nabrak tiap bulan sejak awal tahun hingga akhir periode terpilih</p><div class="chart-wrap"><canvas id="chartTrendKategori"></canvas></div></div>
         <div class="grid-2" style="margin-top:14px">
           <div class="card"><h3>Jumlah Accident per Site MPP</h3><p class="hint">Site asal MPP/armada (kolom LOKASI), diurutkan dari terbanyak</p><div class="chart-wrap"><canvas id="chartLokasi"></canvas></div></div>
-          <div class="card"><h3>Distribusi per Shift</h3><p class="hint">Pagi / Siang / Sore / Malam</p><div class="chart-wrap"><canvas id="chartShift"></canvas></div></div>
+          <div class="card"><h3>Distribusi per Shift</h3><p class="hint">Jam kejadian diambil dari kronologi (DESKRIPSI) · Pagi 05–11 · Siang 11–15 · Sore 15–18 · Malam 18–05</p><div class="chart-wrap"><canvas id="chartShift"></canvas></div></div>
         </div>
         <div class="grid-2" style="margin-top:14px">
           <div class="card"><h3>Trend Faktor Internal vs External per Bulan</h3><p class="hint">Jumlah case per faktor tiap bulan sejak awal tahun hingga akhir periode terpilih (kolom FAKTOR)</p><div class="chart-wrap"><canvas id="chartTrendFaktor"></canvas></div></div>
           <div class="card"><h3>Faktor Internal vs External</h3><p class="hint">Sumber penyebab kejadian (kolom FAKTOR)</p><div class="chart-wrap"><canvas id="chartFaktorIE"></canvas></div></div>
         </div>
 
+        <div class="section-title">Analisa per Business Unit</div>
+        <div class="grid-2">
+          <div class="card"><h3>Accident per BU</h3><p class="hint">Jumlah case (% dari total) dan porsi Nabrak / Ditabrak per BU — BU diambil dari Site MPP (NDC Cikupa = HCI)</p><div class="chart-wrap"><canvas id="chartBU"></canvas></div></div>
+          <div class="card"><h3>Rate Accident per 100 Unit</h3><p class="hint" id="buRateHint">Case ÷ jumlah armada BU (Master Armada) × 100 — semua site, periode terpilih</p><div class="chart-wrap"><canvas id="chartBURate"></canvas></div></div>
+        </div>
+
         <div class="section-title">Analisa Root Cause</div>
         <div class="grid-2">
-          <div class="card"><h3>Faktor Penyebab Terbanyak</h3><p class="hint">Top 10 faktor penyebab kejadian</p><div class="chart-wrap tall"><canvas id="chartFaktor"></canvas></div></div>
+          <div class="card"><h3>Faktor Penyebab (Grouped)</h3><p class="hint">Faktor penyebab dikelompokkan · warna = kolom FAKTOR · klik bar untuk rincian</p><div class="chart-wrap tall"><canvas id="chartFaktor"></canvas></div><div class="rc-detail" id="faktorDetail"></div></div>
           <div class="card"><h3>Fleet Activity Saat Kejadian</h3><p class="hint">Aktivitas armada saat accident terjadi (diklasifikasi dari kronologi/deskripsi)</p><div class="chart-wrap tall"><canvas id="chartActivity"></canvas></div></div>
         </div>
 
@@ -556,6 +574,10 @@ function loadData(){
         // (mis. tertimpa pohon tumbang) menjadi Force Majeure. Raw data di sheet tidak diubah.
         // Fleet activity: kolom di sheet sudah tidak ada → diturunkan dari teks DESKRIPSI (kronologi)
         o.fleetActivity = (o.fleetActivity||'').toString().trim() || classifyActivity(o.deskripsi);
+        // Shift: kolom di sheet tidak ada → jam kejadian diambil dari kronologi (mis. "sekitar pukul 21.00 wib")
+        o.shift = (o.shift||'').toString().trim() || shiftFromDesc(o.deskripsi);
+        o.bu = buOf(o.lokasi);
+        o.faktorGroup = faktorGroupOf(o.faktorPenyebab);
         o.kategoriRaw = (o.kategori||'').toString().trim();
         o.kategori = o.kategoriRaw ? normKat(o.kategoriRaw) : '';
         if(o.kategori==='Lainnya' && /cuaca|hujan|angin|banjir|longsor|gempa|bencana|pohon tumbang|tertimpa pohon|tertimpa batang/i.test((o.faktorPenyebab||'')+' '+(o.penyebabAccident||'')+' '+(o.deskripsi||''))) o.kategori = 'Force Majeure';
@@ -650,6 +672,16 @@ function populateBulanFilter(){
 
 function applyDateRange(){ render(); }
 
+// Filter periode saja (bulan atau rentang tanggal), tanpa filter site
+function filterByPeriod(rows){
+  const bulan = document.getElementById('bulanFilter').value;
+  if(bulan && bulan!=='__ALL__') return rows.filter(r => r.bulan === bulan);
+  const from = document.getElementById('dateFrom').value;
+  const to = document.getElementById('dateTo').value;
+  if(from) rows = rows.filter(r => r.tglDate && r.tglDate >= new Date(from));
+  if(to) rows = rows.filter(r => r.tglDate && r.tglDate <= new Date(to));
+  return rows;
+}
 // Rows for KPI / tables / most charts: respects site + explicit date range or bulan selection as before.
 function getFiltered(){
   let rows = RAW;
@@ -769,7 +801,7 @@ function sumBy(rows, groupKey, valKey){
   rows.forEach(r => { const k=(r[groupKey]||'Lainnya').toString().trim()||'Lainnya'; m[k]=(m[k]||0)+(r[valKey]||0); });
   return m;
 }
-const KAT_COLOR = { Ditabrak:'#2f5bff', Nabrak:'#7c3aed', 'Force Majeure':'#0ea5a4', Lainnya:'#94a3b8' };
+const KAT_COLOR = { Ditabrak:'#f59e0b', Nabrak:'#e03a3e', 'Force Majeure':'#0ea5a4', Lainnya:'#94a3b8' };
 function normKat(v){ const t=(v||'').toString().trim().toLowerCase(); if(t==='ditabrak') return 'Ditabrak'; if(t==='nabrak'||t==='menabrak') return 'Nabrak'; if(t==='force majeure'||t==='force majeur'||t==='keadaan kahar') return 'Force Majeure'; return 'Lainnya'; }
 // Klasifikasi aktivitas armada dari kronologi. Urutan penting: aturan pertama yang cocok dipakai.
 const ACTIVITY_RULES = [
@@ -784,6 +816,44 @@ function classifyActivity(desc){
   if(!t.trim()) return 'Tidak tercatat';
   for(const [label, re] of ACTIVITY_RULES){ if(re.test(t)) return label; }
   return 'Tidak tercatat';
+}
+// Jam kejadian dari teks kronologi → shift. Pagi 05–11, Siang 11–15, Sore 15–18, Malam 18–05.
+const TIME_RE = /\b(?:pukul|pkl\.?|jam|sekitar)\s*[±+\-]*\s*(\d{1,2})\s*[.:]\s*(\d{1,2})|\b(\d{1,2})[.:](\d{2})\s*wib/i;
+function shiftFromDesc(desc){
+  const m = TIME_RE.exec((desc||'').toString());
+  if(!m) return 'Tidak tercatat';
+  const h = +(m[1]||m[3]), mi = +(m[2]||m[4]);
+  if(h>23 || mi>59) return 'Tidak tercatat';
+  if(h>=5 && h<11) return 'Pagi';
+  if(h>=11 && h<15) return 'Siang';
+  if(h>=15 && h<18) return 'Sore';
+  return 'Malam';
+}
+// Business Unit dari Site MPP (kolom LOKASI). NDC Cikupa = HCI (sesuai Master Armada).
+function buOf(lok){
+  const t = (lok||'').toUpperCase();
+  if(/\bAHI\b/.test(t)) return 'AHI';
+  if(/\bHCI\b/.test(t) || /CIKUPA/.test(t)) return 'HCI';
+  if(/\bKLS\b/.test(t)) return 'KLS';
+  return 'Lainnya';
+}
+// Jumlah armada per BU (non-passenger) dari sheet "Master Armada" — snapshot 11 Des 2026.
+// Update angka ini bila komposisi armada berubah.
+const FLEET_PER_BU = { HCI:463, AHI:243, KLS:47 };
+// Grouping faktor penyebab. Urutan penting: aturan pertama yang cocok dipakai. Sheet tidak diubah.
+const FAKTOR_GROUP_RULES = [
+  ['Manuver & Parkir',      /parkir/i],
+  ['Pihak Lain',            /eksternal pengendara|pengendara lain/i],
+  ['Kondisi Fisik Driver',  /fatigue|mengantuk|kelelahan|lelah/i],
+  ['Lingkungan',            /cuaca|kondisi jalan|hujan|banjir|licin|berlubang/i],
+  ['Prosedur Operasional',  /prosedur|sop/i],
+  ['Perilaku Berkendara',   /fokus|jarak|menyalip|kecepatan|ngebut/i]
+];
+function faktorGroupOf(v){
+  const t = (v||'').toString().trim();
+  if(!t) return 'Tidak tercatat';
+  for(const [label, re] of FAKTOR_GROUP_RULES){ if(re.test(t)) return label; }
+  return 'Lainnya';
 }
 const FAKTOR_COLOR = { Internal:'#ea580c', External:'#0ea5a4' };
 function normFaktor(v){ const t=(v||'').toString().trim().toLowerCase(); if(t.startsWith('int')) return 'Internal'; if(t.startsWith('ext')) return 'External'; return (v||'').toString().trim(); }
@@ -843,30 +913,38 @@ function render(){
   const bulanCount = {}; MONTH_ORDER.forEach(m=>bulanCount[m]=0);
   trendRows.forEach(r=>{ if(r.bulan) bulanCount[r.bulan]=(bulanCount[r.bulan]||0)+1; });
   const activeMonths = MONTH_ORDER.filter(m => bulanCount[m]>0);
-  upsertChart('chartTrend', { type:'line', data:{ labels:activeMonths, datasets:[{label:'Case', data:activeMonths.map(m=>bulanCount[m]||0), borderColor:'#2f5bff', backgroundColor:'rgba(47,91,255,.1)', fill:true, tension:.3 }] }, options:{plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true}}} });
 
   // Kategori donut
   const katCount = {}; rows.forEach(r=>{ const k = r.kategori ? normKat(r.kategori) : 'Tidak diketahui'; katCount[k]=(katCount[k]||0)+1; });
   upsertChart('chartKategori', { type:'doughnut', data:{ labels:Object.keys(katCount), datasets:[{data:Object.values(katCount), backgroundColor:Object.keys(katCount).map((k,i)=>KAT_COLOR[normKat(k)]||PALETTE[i%PALETTE.length])}]}, options:{plugins:{legend:{position:'bottom'}}} });
 
-  // Trend Ditabrak vs Nabrak per bulan — pakai trendRows (sama seperti Trend Accident)
+  // Trend gabungan: Total + Nabrak + Ditabrak per bulan — pakai trendRows
   const katTrend = { Ditabrak:{}, Nabrak:{}, 'Force Majeure':{}, Lainnya:{} };
   trendRows.forEach(r=>{ if(!r.bulan) return; const k = normKat(r.kategori); katTrend[k][r.bulan]=(katTrend[k][r.bulan]||0)+1; });
-  const katSeries = ['Ditabrak','Nabrak'];
+  const totData = activeMonths.map(m=>bulanCount[m]||0);
   const katData = { Ditabrak: activeMonths.map(m=>katTrend.Ditabrak[m]||0), Nabrak: activeMonths.map(m=>katTrend.Nabrak[m]||0) };
-  // label garis yang lebih tinggi di atas titik, yang lebih rendah di bawah titik → tidak saling tumpuk
+  // label: Total di atas titik; Nabrak/Ditabrak — yang lebih tinggi di atas, yang lebih rendah di bawah.
+  // Label kategori disembunyikan bila nilainya sama dengan Total (titik menumpuk).
   const katAlign = (key) => (ctx) => {
     const other = key==='Nabrak' ? 'Ditabrak' : 'Nabrak';
     const me = katData[key][ctx.dataIndex], ot = katData[other][ctx.dataIndex];
     if(me===ot) return key==='Nabrak' ? 'top' : 'bottom';
     return me > ot ? 'top' : 'bottom';
   };
-  upsertChart('chartTrendKategori', { type:'line', data:{ labels:activeMonths, datasets: katSeries.map(k=>({
-    label:k, data:katData[k],
-    borderColor:KAT_COLOR[k], backgroundColor:KAT_COLOR[k], pointBackgroundColor:KAT_COLOR[k],
-    fill:false, tension:.3, borderWidth:2.5, pointRadius:3.5,
-    datalabels:{ align:katAlign(k), anchor:'center', offset:6, color:KAT_COLOR[k], display:(ctx)=>ctx.dataset.data[ctx.dataIndex]>0 }
-  })) }, options:{ maintainAspectRatio:false, layout:{padding:{left:8,right:16}}, interaction:{mode:'index', intersect:false}, plugins:{legend:{position:'bottom'}}, scales:{y:{beginAtZero:true, ticks:{precision:0}}} } });
+  const TOT_COLOR = '#2f5bff';
+  upsertChart('chartTrend', { type:'line', data:{ labels:activeMonths, datasets:[
+    { label:'Total', data:totData, borderColor:TOT_COLOR, backgroundColor:'rgba(47,91,255,.08)', pointBackgroundColor:TOT_COLOR,
+      fill:true, tension:.3, borderWidth:2.5, pointRadius:3.5, order:3,
+      datalabels:{ align:'top', anchor:'end', offset:4, color:'#1b2358', display:(ctx)=>ctx.dataset.data[ctx.dataIndex]>0 } },
+    ...['Nabrak','Ditabrak'].map(k=>({
+      label:k, data:katData[k], borderColor:KAT_COLOR[k], backgroundColor:KAT_COLOR[k], pointBackgroundColor:KAT_COLOR[k],
+      fill:false, tension:.3, borderWidth:2, pointRadius:3, borderDash: k==='Ditabrak' ? [3,3] : [], order:1,
+      datalabels:{ align:katAlign(k), anchor:'center', offset:6, color:KAT_COLOR[k], font:{size:10,weight:'700'},
+        display:(ctx)=>{ const v=ctx.dataset.data[ctx.dataIndex]; return v>0 && v!==totData[ctx.dataIndex]; } }
+    }))
+  ] }, options:{ maintainAspectRatio:false, layout:{padding:{left:8,right:16}}, interaction:{mode:'index', intersect:false},
+    plugins:{ legend:{position:'bottom'}, tooltip:{callbacks:{ label:(c)=> ' ' + c.dataset.label + ': ' + c.raw + (c.datasetIndex>0 ? ' (' + pctOf(c.raw, totData[c.dataIndex]) + ')' : '') }} },
+    scales:{y:{beginAtZero:true, ticks:{precision:0}}} } });
 
   // Faktor Internal vs External donut
   const faktorIECount = countBy(rows.filter(r=>r.faktor), 'faktor');
@@ -901,15 +979,83 @@ function render(){
   charts.chartLokasi.options.scales.x.grace = '30%'; charts.chartLokasi.update();
 
   // Shift
-  const shiftOrder = ['Pagi','Siang','Sore','Malam'];
+  const shiftOrder = ['Pagi','Siang','Sore','Malam','Tidak tercatat'];
   const shiftCount = countBy(rows,'shift');
-  upsertChart('chartShift', { type:'bar', data:{ labels:shiftOrder, datasets:[{label:'Case', data:shiftOrder.map(s=>shiftCount[s]||0), backgroundColor:'#0ea5a4'}]}, options:{plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true}}} });
+  LABEL_FMT.chartShift = fmtCountPct;
+  upsertChart('chartShift', { type:'bar', data:{ labels:shiftOrder, datasets:[{label:'Case', data:shiftOrder.map(s=>shiftCount[s]||0),
+    backgroundColor:shiftOrder.map(s=>s==='Tidak tercatat'?'#cbd5e1':'#0ea5a4'), borderRadius:4, _pctTotal:rows.length}]},
+    options:{plugins:{legend:{display:false}, tooltip:pctTooltip}, scales:{y:{beginAtZero:true, ticks:{precision:0}}}} });
+
+  // ===== Analisa per BU =====
+  const BU_ORDER = ['HCI','AHI','KLS','Lainnya'];
+  const buN = {}, buD = {}, buT = {};
+  rows.forEach(r=>{ const b=r.bu||'Lainnya'; buT[b]=(buT[b]||0)+1; const k=normKat(r.kategori); if(k==='Nabrak') buN[b]=(buN[b]||0)+1; else if(k==='Ditabrak') buD[b]=(buD[b]||0)+1; });
+  const buLabels = BU_ORDER.filter(b=>buT[b]);
+  const buTotAll = rows.length;
+  const buOther = buLabels.map(b=>(buT[b]||0)-(buN[b]||0)-(buD[b]||0));   // Force Majeure / lainnya
+  const segLabel = (getTot) => ({ color:'#fff', anchor:'center', align:'center', font:{size:10.5,weight:'700'},
+    display:(ctx)=>{ const v=ctx.dataset.data[ctx.dataIndex], t=getTot(ctx.dataIndex); return v>0 && t>0 && v/t>=0.18 && t>=4; },
+    formatter:(v,ctx)=> Math.round(v/getTot(ctx.dataIndex)*100) + '%' });
+  const buTotOf = (i)=> buT[buLabels[i]]||0;
+  const buDatasets = [
+    { label:'Nabrak', data:buLabels.map(b=>buN[b]||0), backgroundColor:KAT_COLOR.Nabrak, stack:'bu', datalabels:segLabel(buTotOf) },
+    { label:'Ditabrak', data:buLabels.map(b=>buD[b]||0), backgroundColor:KAT_COLOR.Ditabrak, stack:'bu', datalabels:segLabel(buTotOf) }
+  ];
+  if(buOther.some(v=>v>0)) buDatasets.push({ label:'Force Majeure / Lainnya', data:buOther, backgroundColor:KAT_COLOR['Force Majeure'], stack:'bu', datalabels:segLabel(buTotOf) });
+  // label total "n (x%)" di ujung bar terakhir
+  const lastDs = buDatasets[buDatasets.length-1];
+  lastDs.datalabels = { labels:{
+    seg: segLabel(buTotOf),
+    tot: { anchor:'end', align:'right', offset:4, color:'#1b2358', font:{size:11,weight:'700'},
+      display:(ctx)=>buTotOf(ctx.dataIndex)>0,
+      formatter:(v,ctx)=>{ const t=buTotOf(ctx.dataIndex); return t + ' (' + pctOf(t, buTotAll) + ')'; } }
+  }};
+  upsertChart('chartBU', { type:'bar', data:{ labels:buLabels, datasets:buDatasets },
+    options:{ maintainAspectRatio:false, indexAxis:'y', interaction:{mode:'index', intersect:false},
+      plugins:{ legend:{position:'bottom'}, tooltip:{callbacks:{ label:(c)=>' ' + c.dataset.label + ': ' + c.raw + ' (' + pctOf(c.raw, buTotOf(c.dataIndex)) + ')',
+        footer:(items)=>{ const t=buTotOf(items[0].dataIndex); return 'Total: ' + t + ' case (' + pctOf(t, buTotAll) + ' dari semua case)'; } }} },
+      scales:{ x:{stacked:true, beginAtZero:true, ticks:{precision:0}}, y:{stacked:true} } } });
+  charts.chartBU.options.scales.x.grace = '35%'; charts.chartBU.update();
+
+  // Rate per 100 unit: pembagi = armada seluruh BU, jadi pakai semua site (filter site diabaikan), periode tetap ikut filter
+  const rateRows = filterByPeriod(RAW);
+  const rateCnt = {}; rateRows.forEach(r=>{ rateCnt[r.bu]=(rateCnt[r.bu]||0)+1; });
+  const rateBU = Object.keys(FLEET_PER_BU).map(b=>({ b, n:rateCnt[b]||0, u:FLEET_PER_BU[b], v: FLEET_PER_BU[b] ? (rateCnt[b]||0)/FLEET_PER_BU[b]*100 : 0 }))
+    .sort((x,y)=>y.v-x.v);
+  document.getElementById('buRateHint').textContent = 'Case ÷ jumlah armada BU (Master Armada) × 100 — semua site, periode terpilih' + (currentSite==='__ALL__' ? '' : ' (filter site tidak berlaku di chart ini)');
+  upsertChart('chartBURate', { type:'bar', data:{ labels:rateBU.map(x=>x.b), datasets:[{ label:'Per 100 unit', data:rateBU.map(x=>+x.v.toFixed(1)),
+    backgroundColor:rateBU.map((x,i)=>['#2f5bff','rgba(47,91,255,.65)','rgba(47,91,255,.4)'][i]||'rgba(47,91,255,.4)'), borderRadius:4,
+    datalabels:{ anchor:'end', align:'right', offset:4, color:'#1b2358', formatter:(v)=>v.toFixed(1).replace('.',',') } }] },
+    options:{ maintainAspectRatio:false, indexAxis:'y', plugins:{ legend:{display:false}, tooltip:{callbacks:{
+      label:(c)=>' ' + c.raw.toFixed(1).replace('.',',') + ' case per 100 unit',
+      afterLabel:(c)=>{ const x=rateBU[c.dataIndex]; return x.n + ' case / ' + x.u + ' unit'; } }} },
+      scales:{ x:{beginAtZero:true} } } });
+  charts.chartBURate.options.scales.x.grace = '25%'; charts.chartBURate.update();
 
   // Faktor Pareto
-  const faktorCount = countBy(rows,'faktorPenyebab');
-  const faktorSorted = Object.entries(faktorCount).sort((a,b)=>b[1]-a[1]).slice(0,10);
-  upsertChart('chartFaktor', { type:'bar', data:{ labels:faktorSorted.map(x=>x[0]), datasets:[{label:'Case', data:faktorSorted.map(x=>x[1]), backgroundColor:'#ea580c', _pctTotal:Object.values(faktorCount).reduce((a,b)=>a+b,0)}]}, options:{indexAxis:'y', plugins:{legend:{display:false}, tooltip:pctTooltip}, scales:{x:{beginAtZero:true}}} });
+  // Faktor penyebab grouped — stacked Internal/External (kolom FAKTOR), klik bar → rincian faktor asli
+  const fgTot = {}, fgInt = {}, fgExt = {}, fgSub = {};
+  rows.forEach(r=>{ const g=r.faktorGroup||'Tidak tercatat'; fgTot[g]=(fgTot[g]||0)+1;
+    const f=normFaktor(r.faktor); if(f==='Internal') fgInt[g]=(fgInt[g]||0)+1; else fgExt[g]=(fgExt[g]||0)+1;
+    const sub=(r.faktorPenyebab||'Tidak tercatat').toString().trim()||'Tidak tercatat';
+    fgSub[g]=fgSub[g]||{}; fgSub[g][sub]=(fgSub[g][sub]||0)+1; });
+  const fgLabels = Object.keys(fgTot).sort((a,b)=>fgTot[b]-fgTot[a]);
+  const fgAll = rows.length;
+  const fgTotOf = (i)=> fgTot[fgLabels[i]]||0;
+  window._fgState = { labels:fgLabels, tot:fgTot, sub:fgSub, all:fgAll };
+  upsertChart('chartFaktor', { type:'bar', data:{ labels:fgLabels, datasets:[
+    { label:'Internal', data:fgLabels.map(g=>fgInt[g]||0), backgroundColor:FAKTOR_COLOR.Internal, stack:'fg', datalabels:{display:false} },
+    { label:'External', data:fgLabels.map(g=>fgExt[g]||0), backgroundColor:FAKTOR_COLOR.External, stack:'fg', borderRadius:{topRight:4,bottomRight:4}, borderSkipped:false,
+      datalabels:{ anchor:'end', align:'right', offset:4, color:'#1b2358', display:(ctx)=>fgTotOf(ctx.dataIndex)>0,
+        formatter:(v,ctx)=>{ const t=fgTotOf(ctx.dataIndex); return t + ' (' + pctOf(t, fgAll) + ')'; } } }
+  ]}, options:{ maintainAspectRatio:false, indexAxis:'y', interaction:{mode:'index', intersect:false},
+    onClick:(e, els)=>{ if(els.length) showFaktorDetail(fgLabels[els[0].index]); },
+    onHover:(e, els)=>{ e.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+    plugins:{ legend:{position:'bottom'}, tooltip:{callbacks:{ label:(c)=>' ' + c.dataset.label + ': ' + c.raw,
+      footer:(items)=>{ const t=fgTotOf(items[0].dataIndex); return 'Total: ' + t + ' case (' + pctOf(t, fgAll) + ')'; } }} },
+    scales:{ x:{stacked:true, beginAtZero:true, ticks:{precision:0}}, y:{stacked:true} } } });
   charts.chartFaktor.options.scales.x.grace = '30%'; charts.chartFaktor.update();
+  showFaktorDetail(fgLabels.includes(window._fgSel) ? window._fgSel : fgLabels[0]);
 
   // Fleet activity
   const actCount = countBy(rows,'fleetActivity');
@@ -941,6 +1087,15 @@ function render(){
   renderTable(rows);
   renderRecurring(rows);
   renderRecurringDrivers(rows);
+}
+
+function showFaktorDetail(g){
+  const st = window._fgState, box = document.getElementById('faktorDetail');
+  if(!st || !g || !st.tot[g]){ box.innerHTML = '<span class="cm-empty">Tidak ada data</span>'; return; }
+  window._fgSel = g;
+  const subs = Object.entries(st.sub[g]).sort((a,b)=>b[1]-a[1]);
+  box.innerHTML = `<div class="rc-h">${esc(g)} — ${st.tot[g]} case (${pctOf(st.tot[g], st.all)})</div>` +
+    subs.map(([k,v])=>`<div class="rc-r"><span>${esc(k)}</span><span>${v}</span></div>`).join('');
 }
 
 function renderTable(rows){
@@ -1002,17 +1157,22 @@ function renderRecurringDrivers(rows){
     if(r.isExternal) return;
     const key = (r.nik || r.nama || '').toUpperCase();   // NIK sebagai kunci, nama sebagai cadangan
     if(!key) return;
-    const g = groups[key] = groups[key] || {nik:r.nik, nama:r.nama, count:0, amount:0, lokasi:'', nopols:new Set()};
+    const g = groups[key] = groups[key] || {key, nik:r.nik, nama:r.nama, count:0, nabrak:0, amount:0, lokasi:'', nopols:new Set(), idx:[]};
     g.count++;
+    if(normKat(r.kategori)==='Nabrak') g.nabrak++;
+    g.idx.push(RAW.indexOf(r));
     g.amount += (r.amount||0);
     g.lokasi = r.lokasiDetail;
     if(r.nama) g.nama = r.nama;
     if(r.nopol) g.nopols.add(r.nopol);
   });
-  const rec = Object.values(groups).filter(v=>v.count>=2).sort((a,b)=>b.count-a.count || b.amount-a.amount);
+  const rec = Object.values(groups).filter(v=>v.count>=2).sort((a,b)=>b.count-a.count || b.nabrak-a.nabrak || b.amount-a.amount);
+  window._driverRec = {}; rec.forEach(v=>{ window._driverRec[v.key] = v; });
+  const dBtn = (v, txt, cls) => `<button class="nopol-link ${cls||''}" data-dkey="${esc(v.key)}" title="Lihat riwayat case driver">${esc(txt)}</button>`;
   document.getElementById('recurringDriverBody').innerHTML = rec.length ? rec.map(v=>`
-    <tr><td>${titleCase(v.nama)||'-'}</td><td class="mono">${v.nik||'-'}</td><td>${v.lokasi}</td><td>${v.count}</td><td class="mono">${[...v.nopols].join(', ')}</td><td class="mono">${fmtRp(v.amount)}</td></tr>
+    <tr><td>${dBtn(v, titleCase(v.nama)||'-')}</td><td class="mono">${dBtn(v, v.nik||'-')}</td><td>${esc(v.lokasi)}</td><td>${v.count}</td><td class="mono">${[...v.nopols].join(', ')}</td><td class="mono">${fmtRp(v.amount)}</td></tr>
   `).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--muted)">Tidak ada driver dengan case berulang</td></tr>';
+  document.querySelectorAll('#recurringDriverBody [data-dkey]').forEach(b=>b.onclick=()=>openDriver(b.dataset.dkey));
   if(currentView==='slide') renderSlides();
 }
 
@@ -1319,6 +1479,7 @@ function openCase(i){
   const v = x => { x=(x==null?'':String(x)).trim(); return x ? esc(x) : '<span class="cm-empty">Belum diisi</span>'; };
   const kv = (k,x) => `<div class="cm-kv"><span>${k}</span><b>${v(x)}</b></div>`;
   const rp = n => n ? fmtIDR(n) : '-';
+  document.getElementById('cmNopol').style.fontFamily = '';
   document.getElementById('cmNopol').textContent = r.nopol + (r.code ? ' · ' + r.code : '');
   document.getElementById('cmSub').textContent = [r.tgl, r.tkp ? 'TKP: ' + r.tkp : '', r.lokasiDetail ? 'Site MPP: ' + r.lokasiDetail : '', r.type].filter(Boolean).join('  •  ');
   // Riwayat case lain untuk nopol yang sama (seluruh data, tidak terpengaruh filter)
@@ -1358,6 +1519,40 @@ function openCase(i){
   if(_m.parentNode!==_host) _host.appendChild(_m);
   document.getElementById('caseModal').classList.add('open');
   document.getElementById('caseModal').scrollTop = 0;
+}
+// ===== Pop up Riwayat Driver (Driver Berulang) — case sesuai filter periode/site aktif =====
+function openDriver(key){
+  const g = (window._driverRec||{})[key]; if(!g) return;
+  const cases = g.idx.map(i=>({r:RAW[i], i})).filter(o=>o.r)
+    .sort((a,b)=>(b.r.tglDate?b.r.tglDate.getTime():0)-(a.r.tglDate?a.r.tglDate.getTime():0));
+  const nab = cases.filter(o=>normKat(o.r.kategori)==='Nabrak').length;
+  const dit = cases.filter(o=>normKat(o.r.kategori)==='Ditabrak').length;
+  const tot = cases.reduce((a,o)=>a+(o.r.amount||0),0);
+  // Status: ≥2 nabrak = prioritas coaching; 0 nabrak = semua ditabrak (risiko perilaku rendah); selain itu monitor
+  const flag = nab>=2 ? ['red', 'Prioritas coaching — ' + nab + ' case nabrak pada periode ini']
+    : nab===0 ? ['green', 'Semua case ditabrak / bukan nabrak — risiko perilaku rendah']
+    : ['amber', 'Campuran nabrak & ditabrak — monitor'];
+  document.getElementById('cmNopol').style.fontFamily = 'inherit';
+  document.getElementById('cmNopol').textContent = titleCase(g.nama) || g.nik || '-';
+  document.getElementById('cmSub').textContent = [g.nik ? 'NIK: ' + g.nik : '', g.lokasi ? 'Site MPP: ' + g.lokasi : '', cases.length + ' case pada periode terpilih'].filter(Boolean).join('  •  ');
+  const katBadge = k => k==='Nabrak' ? '<span class="badge nabrak">Nabrak</span>' : k==='Ditabrak' ? '<span class="badge ditabrak">Ditabrak</span>' : esc(k||'-');
+  document.getElementById('cmBody').innerHTML = `
+    <div class="dr-sum">
+      <div><span>Nabrak</span><b>${nab}</b></div>
+      <div><span>Ditabrak</span><b>${dit}</b></div>
+      <div><span>Total Biaya</span><b>${fmtIDR(tot)}</b></div>
+    </div>
+    <div class="dr-flag ${flag[0]}">${esc(flag[1])}</div>
+    <div class="cm-sec">Riwayat Case (klik baris untuk kronologi lengkap)</div>
+    <table class="cm-hist"><thead><tr><th>Tanggal</th><th>Kategori</th><th>Faktor Penyebab</th><th>Nopol</th><th>TKP</th><th>Amount</th></tr></thead><tbody>${
+      cases.map(o=>`<tr data-i="${o.i}"><td>${esc(o.r.tgl)}</td><td>${katBadge(normKat(o.r.kategori))}</td><td>${esc(o.r.faktorPenyebab||'-')}</td><td class="mono">${esc(o.r.nopol)}</td><td>${esc(o.r.tkp||'-')}</td><td class="mono">${o.r.amount ? fmtIDR(o.r.amount) : '-'}</td></tr>`).join('')
+    }</tbody></table>`;
+  document.querySelectorAll('#cmBody tr[data-i]').forEach(tr=>tr.onclick=()=>openCase(+tr.dataset.i));
+  const _m = document.getElementById('caseModal');
+  const _host = document.fullscreenElement || document.body;
+  if(_m.parentNode!==_host) _host.appendChild(_m);
+  _m.classList.add('open');
+  _m.scrollTop = 0;
 }
 function closeCase(){ document.getElementById('caseModal').classList.remove('open'); }
 document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeCase(); });
