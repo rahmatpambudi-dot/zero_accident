@@ -92,6 +92,17 @@
   .card p.hint{margin:0 0 12px;font-size:11.5px;color:var(--muted)}
   .chart-wrap{position:relative;height:260px}
   .chart-wrap.tall{height:320px}
+  .card-head-row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+  .seg-btn{display:flex;gap:2px;background:#f1f4fb;border-radius:8px;padding:2px}
+  .seg-btn button{border:0;background:none;font:inherit;font-size:11.5px;font-weight:700;color:var(--muted);padding:5px 10px;border-radius:6px;cursor:pointer}
+  .seg-btn button.on{background:#fff;color:var(--navy);box-shadow:0 1px 3px rgba(14,26,69,.12)}
+  .yoy-kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+  .yoy-kpi div{background:#f6f8fd;border-radius:10px;padding:10px 12px}
+  .yoy-kpi span{display:block;font-size:11px;color:var(--muted);font-weight:600}
+  .yoy-kpi b{font-size:20px}
+  .yoy-kpi b.down{color:#15803d} .yoy-kpi b.up{color:#b91c1c} .yoy-kpi b.flat{color:var(--muted)}
+  .yoy-kpi small{display:block;font-size:11px;color:var(--muted2)}
+  @media(max-width:1100px){.yoy-kpi{grid-template-columns:repeat(2,1fr)}}
 
   table{width:100%;border-collapse:collapse;font-size:12.5px}
   thead th{position:sticky;top:0;background:#f6f8fd;text-align:left;padding:9px 10px;font-weight:700;color:var(--muted);cursor:pointer;white-space:nowrap;border-bottom:1px solid var(--border)}
@@ -348,9 +359,15 @@
 
         <div class="section-title">Trend &amp; Distribusi Kejadian</div>
         <div class="grid-2">
-          <div class="card"><h3>Trend Accident per Bulan</h3><p class="hint">Total case, Nabrak &amp; Ditabrak per bulan sejak awal tahun hingga akhir periode terpilih</p><div class="chart-wrap"><canvas id="chartTrend"></canvas></div></div>
+          <div class="card"><div class="card-head-row"><div><h3>Trend Accident per Bulan</h3><p class="hint" id="trendHint">2026 (garis solid) vs 2025 (garis putus-putus pudar)</p></div>
+            <div class="seg-btn" id="trendSeg"><button data-v="tot" class="on">Total</button><button data-v="nab">Nabrak</button><button data-v="dit">Ditabrak</button><button data-v="all">Semua</button></div></div>
+            <div class="chart-wrap tall"><canvas id="chartTrend"></canvas></div></div>
           <div class="card"><h3>Kategori Kejadian</h3><p class="hint">Nabrak vs Ditabrak vs Force Majeure</p><div class="chart-wrap"><canvas id="chartKategori"></canvas></div></div>
         </div>
+        <div class="card" style="margin-top:14px"><div class="card-head-row"><div><h3>Perbandingan 2025 vs 2026 (YTD)</h3><p class="hint" id="yoyHint">Dibandingkan pada tanggal yang sama</p></div>
+            <div class="seg-btn" id="yoySeg"><button data-v="cum" class="on">Kumulatif</button><button data-v="mon">Bulanan</button></div></div>
+          <div class="yoy-kpi" id="yoyKpi"></div>
+          <div class="chart-wrap"><canvas id="chartYoY"></canvas></div></div>
         <div class="grid-2" style="margin-top:14px">
           <div class="card"><h3>Jumlah Accident per Site MPP</h3><p class="hint">Site asal MPP/armada (kolom LOKASI), diurutkan dari terbanyak</p><div class="chart-wrap"><canvas id="chartLokasi"></canvas></div></div>
           <div class="card"><h3>Distribusi per Shift</h3><p class="hint">Jam kejadian diambil dari kronologi (DESKRIPSI) · Pagi 05–11 · Siang 11–15 · Sore 15–18 · Malam 18–05</p><div class="chart-wrap"><canvas id="chartShift"></canvas></div></div>
@@ -437,12 +454,16 @@
 <script>
 const CONFIG = {
   CSV_URL: 'https://raw.githubusercontent.com/rahmatpambudi-dot/zero_accident/main/data/accident.csv',
+  // Data historis 2025 (statis, tidak ikut auto-update) — untuk perbandingan 2025 vs 2026
+  HIST_URL: 'https://raw.githubusercontent.com/rahmatpambudi-dot/zero_accident/main/data/accident_2025.csv',
 };
 
 const MONTH_ORDER = ['Jan-26','Feb-26','Mar-26','Apr-26','Mei-26','Jun-26','Jul-26','Agu-26','Sep-26','Okt-26','Nov-26','Des-26'];
 const MONTH_IDX = {'jan':0,'feb':1,'mar':2,'apr':3,'mei':4,'may':4,'jun':5,'jul':6,'agu':7,'aug':7,'sep':8,'okt':9,'oct':9,'nov':10,'des':11,'dec':11};
 
 let RAW = [];          // cleaned row objects
+let RAW_PREV = [];     // data historis tahun lalu (2025)
+let trendView = 'tot'; // tot | nab | dit | all
 let currentSite = '__ALL__';
 let sortKey = 'tgl', sortDir = -1;
 
@@ -481,12 +502,13 @@ const MONTH_NAME_MAP = {
 const MONTH_ABBR_ID = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 function parseTgl(s){
   if(!s) return null;
-  const parts = String(s).trim().split(/[-\s]+/).filter(Boolean);
+  const parts = String(s).trim().replace(/\./g,' ').split(/[-\s]+/).filter(Boolean);
   if(parts.length!==3) return null;
   const mm = MONTH_NAME_MAP[parts[1].toLowerCase()];
   if(mm===undefined) return null;
-  const dd = parseInt(parts[0]), yy = parseInt(parts[2]);
+  const dd = parseInt(parts[0]); let yy = parseInt(parts[2]);
   if(isNaN(dd) || isNaN(yy)) return null;
+  if(yy < 100) yy += 2000;
   return new Date(yy, mm, dd);
 }
 // Canonical "Mon-YY" key derived from the parsed date, so a mistyped BULAN
@@ -530,11 +552,30 @@ function loadData(){
   Papa.parse(CONFIG.CSV_URL + '?nocache=' + Date.now(), {
     download:true, header:true, skipEmptyLines:true,
     complete: function(res){
+      RAW = mergeSameIncident(mapCsv(res));
+      loadHistory();
+      buildSidebar();
+      populateBulanFilter();
+      document.getElementById('updatedAt').textContent = 'Update: ' + new Date().toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+      document.getElementById('loadingMsg').style.display='none';
+      applyViewVisibility();
+      render();
+    },
+    error: function(err){
+      document.getElementById('loadingMsg').textContent = 'Gagal memuat data. Cek koneksi CSV_URL. (' + err + ')';
+    }
+  });
+}
+
+// Satu kejadian kadang tercatat 2 baris (mis. unit kita + unit yang ditabrak, A8658ZF & A8606ZF 14 Nov).
+// Aturan: tanggal kejadian + NIK driver sama = 1 kejadian, ikut Site MPP driver.
+// Baris pertama jadi acuan, biaya dijumlah, nopol lain dicatat sebagai unit terlibat. Sheet tidak diubah.
+function mapCsv(res){
       const headers = res.meta.fields || [];
       const lookup = {};
       headers.forEach(h => lookup[norm(h)] = h);
       const hasHubCol = !!lookup['nama hub'];
-      RAW = res.data.map(row => {
+      const rows = res.data.map(row => {
         const o = {};
         for(const key in FIELD_MAP){
           const actualHeader = lookup[FIELD_MAP[key]];
@@ -583,23 +624,19 @@ function loadData(){
         if(o.kategori==='Lainnya' && /cuaca|hujan|angin|banjir|longsor|gempa|bencana|pohon tumbang|tertimpa pohon|tertimpa batang/i.test((o.faktorPenyebab||'')+' '+(o.penyebabAccident||'')+' '+(o.deskripsi||''))) o.kategori = 'Force Majeure';
         return o;
       }).filter(r => r.nopol); // buang baris kosong
-      RAW = mergeSameIncident(RAW);
-      buildSidebar();
-      populateBulanFilter();
-      document.getElementById('updatedAt').textContent = 'Update: ' + new Date().toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
-      document.getElementById('loadingMsg').style.display='none';
-      applyViewVisibility();
-      render();
-    },
-    error: function(err){
-      document.getElementById('loadingMsg').textContent = 'Gagal memuat data. Cek koneksi CSV_URL. (' + err + ')';
-    }
+      return rows;
+}
+
+// Muat data historis (2025). Gagal dimuat → chart perbandingan hanya tampilkan 2026.
+function loadHistory(){
+  if(!CONFIG.HIST_URL) return;
+  Papa.parse(CONFIG.HIST_URL + '?nocache=' + Date.now(), {
+    download:true, header:true, skipEmptyLines:true,
+    complete: function(res){ RAW_PREV = mergeSameIncident(mapCsv(res)).filter(r => r.tglDate); render(); },
+    error: function(){ RAW_PREV = []; }
   });
 }
 
-// Satu kejadian kadang tercatat 2 baris (mis. unit kita + unit yang ditabrak, A8658ZF & A8606ZF 14 Nov).
-// Aturan: tanggal kejadian + NIK driver sama = 1 kejadian, ikut Site MPP driver.
-// Baris pertama jadi acuan, biaya dijumlah, nopol lain dicatat sebagai unit terlibat. Sheet tidak diubah.
 function mergeSameIncident(rows){
   const out = [], seen = {};
   rows.forEach(r => {
@@ -924,33 +961,9 @@ function render(){
   const katCount = {}; rows.forEach(r=>{ const k = r.kategori ? normKat(r.kategori) : 'Tidak diketahui'; katCount[k]=(katCount[k]||0)+1; });
   upsertChart('chartKategori', { type:'doughnut', data:{ labels:Object.keys(katCount), datasets:[{data:Object.values(katCount), backgroundColor:Object.keys(katCount).map((k,i)=>KAT_COLOR[normKat(k)]||PALETTE[i%PALETTE.length])}]}, options:{plugins:{legend:{position:'bottom'}}} });
 
-  // Trend gabungan: Total + Nabrak + Ditabrak per bulan — pakai trendRows
-  const katTrend = { Ditabrak:{}, Nabrak:{}, 'Force Majeure':{}, Lainnya:{} };
-  trendRows.forEach(r=>{ if(!r.bulan) return; const k = normKat(r.kategori); katTrend[k][r.bulan]=(katTrend[k][r.bulan]||0)+1; });
-  const totData = activeMonths.map(m=>bulanCount[m]||0);
-  const katData = { Ditabrak: activeMonths.map(m=>katTrend.Ditabrak[m]||0), Nabrak: activeMonths.map(m=>katTrend.Nabrak[m]||0) };
-  // label: Total di atas titik; Nabrak/Ditabrak — yang lebih tinggi di atas, yang lebih rendah di bawah.
-  // Label kategori disembunyikan bila nilainya sama dengan Total (titik menumpuk).
-  const katAlign = (key) => (ctx) => {
-    const other = key==='Nabrak' ? 'Ditabrak' : 'Nabrak';
-    const me = katData[key][ctx.dataIndex], ot = katData[other][ctx.dataIndex];
-    if(me===ot) return key==='Nabrak' ? 'top' : 'bottom';
-    return me > ot ? 'top' : 'bottom';
-  };
-  const TOT_COLOR = '#2f5bff';
-  upsertChart('chartTrend', { type:'line', data:{ labels:activeMonths, datasets:[
-    { label:'Total', data:totData, borderColor:TOT_COLOR, backgroundColor:'rgba(47,91,255,.08)', pointBackgroundColor:TOT_COLOR,
-      fill:true, tension:.3, borderWidth:2.5, pointRadius:3.5, order:3,
-      datalabels:{ align:'top', anchor:'end', offset:4, color:'#1b2358', display:(ctx)=>ctx.dataset.data[ctx.dataIndex]>0 } },
-    ...['Nabrak','Ditabrak'].map(k=>({
-      label:k, data:katData[k], borderColor:KAT_COLOR[k], backgroundColor:KAT_COLOR[k], pointBackgroundColor:KAT_COLOR[k],
-      fill:false, tension:.3, borderWidth:2, pointRadius:3, borderDash: k==='Ditabrak' ? [3,3] : [], order:1,
-      datalabels:{ align:katAlign(k), anchor:'center', offset:6, color:KAT_COLOR[k], font:{size:10,weight:'700'},
-        display:(ctx)=>{ const v=ctx.dataset.data[ctx.dataIndex]; return v>0 && v!==totData[ctx.dataIndex]; } }
-    }))
-  ] }, options:{ maintainAspectRatio:false, layout:{padding:{left:8,right:16}}, interaction:{mode:'index', intersect:false},
-    plugins:{ legend:{position:'bottom'}, tooltip:{callbacks:{ label:(c)=> ' ' + c.dataset.label + ': ' + c.raw + (c.datasetIndex>0 ? ' (' + pctOf(c.raw, totData[c.dataIndex]) + ')' : '') }} },
-    scales:{y:{beginAtZero:true, ticks:{precision:0}}} } });
+  // ===== Trend per bulan 2026 vs 2025 (Total / Nabrak / Ditabrak / Semua) — pakai trendRows =====
+  renderTrendYoY(trendRows, activeMonths);
+  renderYoYCompare(trendRows);
 
   // Faktor Internal vs External donut
   const faktorIECount = countBy(rows.filter(r=>r.faktor), 'faktor');
@@ -1094,6 +1107,137 @@ function render(){
   renderRecurring(rows);
   renderRecurringDrivers(rows);
 }
+
+// Baris tahun lalu yang mengikuti filter site aktif
+function prevRowsForSite(){
+  let rows = RAW_PREV;
+  if(currentSite==='__ALL__') return rows;
+  if(currentSite.startsWith('__GROUP__')){ const g=currentSite.replace('__GROUP__',''); return rows.filter(r=>r.lokasi.split(' ')[0]===g); }
+  return rows.filter(r=>r.lokasiDetail===currentSite);
+}
+function monthSeries(rows, kat){
+  const out = Array(12).fill(0);
+  rows.forEach(r=>{ if(!r.tglDate) return; if(kat && normKat(r.kategori)!==kat) return; out[r.tglDate.getMonth()]++; });
+  return out;
+}
+function renderTrendYoY(trendRows, activeMonths){
+  const nM = activeMonths.length ? MONTH_ORDER.indexOf(activeMonths[activeMonths.length-1]) + 1 : 0;
+  const labels = MONTH_ABBR_ID.slice(0, nM);
+  const prev = prevRowsForSite();
+  const hasPrev = prev.length > 0;
+  const S = {
+    tot:{ b:monthSeries(trendRows), a:monthSeries(prev) },
+    nab:{ b:monthSeries(trendRows,'Nabrak'), a:monthSeries(prev,'Nabrak') },
+    dit:{ b:monthSeries(trendRows,'Ditabrak'), a:monthSeries(prev,'Ditabrak') }
+  };
+  Object.values(S).forEach(o=>{ o.a=o.a.slice(0,nM); o.b=o.b.slice(0,nM); });
+  const COL = { tot:'#2f5bff', nab:KAT_COLOR.Nabrak, dit:KAT_COLOR.Ditabrak };
+  const NAME = { tot:'Total', nab:'Nabrak', dit:'Ditabrak' };
+  // bulan terakhir belum selesai (bulan berjalan) → segmen terakhir 2026 putus-putus
+  const now = new Date();
+  const lastPartial = nM>0 && now.getFullYear()===2026 && now.getMonth()===nM-1;
+  const keys = trendView==='all' ? ['tot','nab','dit'] : [trendView];
+  const ds = [];
+  keys.forEach(k=>{
+    if(hasPrev) ds.push({ label:NAME[k]+' 2025', data:S[k].a, _k:k, _y:'a',
+      borderColor:COL[k]+'73', backgroundColor:COL[k]+'73', pointBackgroundColor:COL[k]+'73',
+      borderDash:[6,4], borderWidth:1.8, pointRadius:2.5, tension:.3, fill:false, order:2 });
+    ds.push({ label:NAME[k]+' 2026', data:S[k].b, _k:k, _y:'b',
+      borderColor:COL[k], backgroundColor: (k==='tot' && trendView!=='all') ? 'rgba(47,91,255,.08)' : COL[k], pointBackgroundColor:COL[k],
+      borderWidth:2.5, pointRadius:3.5, tension:.3, fill:(k==='tot' && trendView!=='all'), order:1,
+      segment:{ borderDash:(c)=> lastPartial && c.p1DataIndex===nM-1 ? [3,3] : undefined } });
+  });
+  // Label: tiap titik di atas bila nilainya lebih tinggi dari pasangannya, di bawah bila lebih rendah.
+  // Mode Semua: 2026 berlabel (Total di atas; Nabrak/Ditabrak saling menghindar), 2025 hanya di tooltip.
+  const alignFor = (d) => (ctx) => {
+    const i = ctx.dataIndex, v = d.data[i];
+    if(trendView==='all'){
+      if(d._k==='tot') return 'top';
+      const o = S[d._k==='nab'?'dit':'nab'].b[i];
+      if(v===o) return d._k==='nab' ? 'top' : 'bottom';
+      return v>o ? 'top' : 'bottom';
+    }
+    const pair = d._y==='a' ? S[d._k].b[i] : S[d._k].a[i];
+    if(v===pair) return d._y==='b' ? 'top' : 'bottom';
+    return v>pair ? 'top' : 'bottom';
+  };
+  ds.forEach(d=>{
+    d.datalabels = { align:alignFor(d), anchor:'center', offset:6,
+      color: d._y==='a' ? '#8a93b3' : (d._k==='tot' ? '#1b2358' : COL[d._k]),
+      font:{ size: d._k==='tot' && d._y==='b' ? 11 : 10, weight:'700' },
+      display:(ctx)=>{
+        const v = d.data[ctx.dataIndex];
+        if(trendView==='all'){
+          if(d._y==='a') return false;
+          if(d._k!=='tot' && v===S.tot.b[ctx.dataIndex]) return false;
+        }
+        return v>0 || (d._y==='a' && hasPrev);
+      } };
+  });
+  document.getElementById('trendHint').textContent = hasPrev
+    ? '2026 (garis solid) vs 2025 (garis putus-putus pudar)' + (lastPartial ? ' · ' + MONTH_ABBR_ID[nM-1] + '-26 masih berjalan' : '') + (trendView==='all' ? ' · label 2025 lihat tooltip' : '')
+    : 'Jumlah case per bulan 2026 (data 2025 belum termuat)';
+  upsertChart('chartTrend', { type:'line', data:{ labels, datasets:ds },
+    options:{ maintainAspectRatio:false, layout:{padding:{left:8,right:16,top:6}}, interaction:{mode:'index', intersect:false},
+      plugins:{ legend:{position:'bottom', labels:{boxWidth:22, boxHeight:2}},
+        tooltip:{ callbacks:{ afterBody:(items)=>{
+          if(trendView==='all' || !hasPrev) return '';
+          const i = items[0].dataIndex, a = S[trendView].a[i], b = S[trendView].b[i];
+          if(!a) return '';
+          const p = Math.round((b-a)/a*100);
+          return 'Selisih vs 2025: ' + (p>0?'+':'') + p + '%' + (lastPartial && i===nM-1 ? ' (bulan berjalan)' : '');
+        } } } },
+      scales:{ y:{beginAtZero:true, ticks:{precision:0}} } } });
+}
+let yoyView = 'cum';
+function renderYoYCompare(trendRows){
+  const prev = prevRowsForSite();
+  const card = document.getElementById('chartYoY').closest('.card');
+  if(!RAW_PREV.length){ card.style.display='none'; return; }
+  card.style.display='';
+  // Cutoff = tanggal kejadian terakhir 2026 pada periode/filter aktif; 2025 dipotong di tanggal & bulan yang sama
+  const cut = trendRows.reduce((m,r)=> r.tglDate && (!m || r.tglDate>m) ? r.tglDate : m, null);
+  if(!cut){ card.style.display='none'; return; }
+  const sameDay = (d) => d.getMonth()<cut.getMonth() || (d.getMonth()===cut.getMonth() && d.getDate()<=cut.getDate());
+  const b = trendRows.filter(r=>r.tglDate && sameDay(r.tglDate));
+  const a = prev.filter(r=>r.tglDate && sameDay(r.tglDate));
+  const cnt = (rows, f) => rows.filter(f).length;
+  const items = [
+    ['Total case', ()=>true],
+    ['Nabrak', r=>normKat(r.kategori)==='Nabrak'],
+    ['Faktor internal', r=>normFaktor(r.faktor)==='Internal'],
+    ['Faktor eksternal', r=>normFaktor(r.faktor)==='External']
+  ];
+  document.getElementById('yoyKpi').innerHTML = items.map(([lab,f])=>{
+    const va = cnt(a,f), vb = cnt(b,f);
+    const p = va ? Math.round((vb-va)/va*100) : 0;
+    const cls = p<0 ? 'down' : p>0 ? 'up' : 'flat';
+    return `<div><span>${lab}</span><b class="${cls}">${p>0?'+':''}${p}%</b><small>${va} → ${vb} case</small></div>`;
+  }).join('');
+  const cutLbl = cut.getDate() + ' ' + MONTH_ABBR_ID[cut.getMonth()];
+  document.getElementById('yoyHint').textContent = `Jan s/d ${cutLbl} 2026 vs periode yang sama 2025 · hijau = turun`;
+  const nM = cut.getMonth()+1;
+  const mA = monthSeries(a).slice(0,nM), mB = monthSeries(b).slice(0,nM);
+  const cum = arr => arr.reduce((o,v,i)=>(o.push((o[i-1]||0)+v),o),[]);
+  const dA = yoyView==='cum' ? cum(mA) : mA, dB = yoyView==='cum' ? cum(mB) : mB;
+  const al = (me, ot) => (ctx)=> me[ctx.dataIndex]>=ot[ctx.dataIndex] ? 'top' : 'bottom';
+  upsertChart('chartYoY', { type:'line', data:{ labels:MONTH_ABBR_ID.slice(0,nM), datasets:[
+    { label:'2025', data:dA, borderColor:'#94a3b8', backgroundColor:'#94a3b8', pointBackgroundColor:'#94a3b8', borderDash:[6,4], borderWidth:2, pointRadius:3, tension:.3, fill:false,
+      datalabels:{ align:(ctx)=> dA[ctx.dataIndex]>dB[ctx.dataIndex] ? 'top' : 'bottom', anchor:'center', offset:6, color:'#8a93b3', font:{size:10,weight:'700'}, display:true } },
+    { label:'2026', data:dB, borderColor:'#2f5bff', backgroundColor:'rgba(47,91,255,.08)', pointBackgroundColor:'#2f5bff', borderWidth:2.5, pointRadius:3.5, tension:.3, fill: yoyView==='cum',
+      datalabels:{ align:(ctx)=> dB[ctx.dataIndex]>=dA[ctx.dataIndex] ? 'top' : 'bottom', anchor:'center', offset:6, color:'#1b2358', font:{size:11,weight:'700'}, display:true } }
+  ] }, options:{ maintainAspectRatio:false, layout:{padding:{left:8,right:16,top:6}}, interaction:{mode:'index', intersect:false},
+    plugins:{ legend:{position:'bottom', labels:{boxWidth:22, boxHeight:2}}, tooltip:{ callbacks:{ afterBody:(it)=>{ const i=it[0].dataIndex, x=dA[i], y=dB[i]; if(!x) return ''; const p=Math.round((y-x)/x*100); return 'Selisih: ' + (p>0?'+':'') + p + '%'; } } } },
+    scales:{ y:{beginAtZero:true, ticks:{precision:0}} } } });
+}
+function bindSeg(id, cb){
+  document.querySelectorAll('#'+id+' button').forEach(btn=>btn.addEventListener('click', ()=>{
+    document.querySelectorAll('#'+id+' button').forEach(x=>x.classList.toggle('on', x===btn));
+    cb(btn.dataset.v);
+  }));
+}
+bindSeg('trendSeg', v=>{ trendView=v; render(); });
+bindSeg('yoySeg', v=>{ yoyView=v; render(); });
 
 function showFaktorDetail(g){
   const st = window._fgState, box = document.getElementById('faktorDetail');
