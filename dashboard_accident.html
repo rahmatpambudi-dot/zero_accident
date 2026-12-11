@@ -362,7 +362,7 @@
 
         <div class="section-title">Analisa per Business Unit</div>
         <div class="grid-2">
-          <div class="card"><h3>Accident per BU</h3><p class="hint">Jumlah case (% dari total) dan porsi Nabrak / Ditabrak per BU — BU diambil dari Site MPP (NDC Cikupa = HCI)</p><div class="chart-wrap"><canvas id="chartBU"></canvas></div></div>
+          <div class="card"><h3>Accident per BU</h3><p class="hint">Jumlah case (% dari total) dan porsi Nabrak / Ditabrak per BU — BU diambil dari Site MPP; NDC Cikupa, RDC &amp; SDC mengikuti Master Armada</p><div class="chart-wrap"><canvas id="chartBU"></canvas></div></div>
           <div class="card"><h3>Rate Accident per 100 Unit</h3><p class="hint" id="buRateHint">Case ÷ jumlah armada BU (Master Armada) × 100 — semua site, periode terpilih</p><div class="chart-wrap"><canvas id="chartBURate"></canvas></div></div>
         </div>
 
@@ -576,7 +576,7 @@ function loadData(){
         o.fleetActivity = (o.fleetActivity||'').toString().trim() || classifyActivity(o.deskripsi);
         // Shift: kolom di sheet tidak ada → jam kejadian diambil dari kronologi (mis. "sekitar pukul 21.00 wib")
         o.shift = (o.shift||'').toString().trim() || shiftFromDesc(o.deskripsi);
-        o.bu = buOf(o.lokasi);
+        o.bu = buOf(o.lokasi, o.nopol);
         o.faktorGroup = faktorGroupOf(o.faktorPenyebab);
         o.kategoriRaw = (o.kategori||'').toString().trim();
         o.kategori = o.kategoriRaw ? normKat(o.kategoriRaw) : '';
@@ -830,11 +830,17 @@ function shiftFromDesc(desc){
   return 'Malam';
 }
 // Business Unit dari Site MPP (kolom LOKASI). NDC Cikupa = HCI (sesuai Master Armada).
-function buOf(lok){
+// Site tanpa nama BU (RDC/SDC) → BU diambil dari unit di Master Armada (kolom BISNIS UNIT).
+// Tambahkan nopol baru di sini bila muncul case RDC/SDC dengan unit lain.
+const BU_BY_NOPOL = { DD8199SJ:'HCI', BK8805MH:'HCI', A8527VB:'HCI' };
+function buOf(lok, nopol){
+  const np = (nopol||'').replace(/\s+/g,'').toUpperCase();
+  if(BU_BY_NOPOL[np]) return BU_BY_NOPOL[np];
   const t = (lok||'').toUpperCase();
   if(/\bAHI\b/.test(t)) return 'AHI';
   if(/\bHCI\b/.test(t) || /CIKUPA/.test(t)) return 'HCI';
   if(/\bKLS\b/.test(t)) return 'KLS';
+  if(/^SDC\b/.test(t)) return 'HCI';   // semua SDC di Master Armada = HCI
   return 'Lainnya';
 }
 // Jumlah armada per BU (non-passenger) dari sheet "Master Armada" — snapshot 11 Des 2026.
