@@ -47,6 +47,17 @@
   .sb-sub{display:block;padding:7px 10px 7px 30px;font-size:12.5px;color:var(--muted2);cursor:pointer;border-radius:7px;margin:0 4px}
   .sb-sub:hover{background:rgba(255,255,255,.06);color:#fff}
   .sb-sub.active{background:var(--accent);color:#fff}
+  /* FILTER SITE MULTI PILIH */
+  .sb-chk{flex:1;min-width:0;display:flex;align-items:center;gap:8px;cursor:pointer}
+  .sidebar input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px;margin:0;flex:none;cursor:pointer}
+  .sb-caret{border:0;background:none;padding:4px 6px 4px 2px;margin:0;cursor:pointer;line-height:1}
+  .sb-group-head.active{background:rgba(255,255,255,.1);border-radius:8px}
+  .sb-sub.sb-chk{display:flex;padding-left:26px}
+  .sb-sub.active{background:rgba(255,255,255,.14)}
+  .site-chips{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px}
+  .site-chips:empty{display:none}
+  .site-chip{border:0;background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:4px 10px;font-family:inherit;font-weight:700;font-size:11.5px;cursor:pointer}
+  .site-chip.reset{background:#f4f6fc;color:var(--muted)}
   .sb-foot{margin-top:auto;padding:14px 16px;font-size:11px;color:var(--muted2);border-top:1px solid rgba(255,255,255,.08)}
 
   /* MAIN */
@@ -296,8 +307,8 @@
     <div class="sb-nav" id="nav-slide" onclick="showView('slide')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4M8 21h8M10 8.5v5l4-2.5z"/></svg><span>Slide Presentasi</span></div>
     <div class="sb-nav" id="nav-training" onclick="showView('training')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M7 10v4.5c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5V10"/><path d="M21 7.5V13"/></svg><span>Training &amp; Mitigasi</span></div>
     <div class="sb-section">SITES</div>
-    <div class="sb-item active" data-site="__ALL__" onclick="selectSite('__ALL__', this)">
-      <span>Semua Site</span><span class="cnt" id="cnt-all">0</span>
+    <div class="sb-item active" id="siteAll">
+      <label class="sb-chk"><input type="checkbox" id="chkAll" checked onchange="resetSites()"><span>Semua Site</span></label><span class="cnt" id="cnt-all">0</span>
     </div>
     <div id="siteGroups"></div>
     <div class="sb-foot">Auto-update dari Google Sheets<br>via GitHub Actions</div>
@@ -316,6 +327,7 @@
         <button class="btn ghost" onclick="loadData()">↻ Refresh</button>
         <span class="updated mono" id="updatedAt">Update: —</span>
       </div>
+      <div class="site-chips" id="siteChips"></div>
     </div>
 
     <div class="content" id="content">
@@ -639,7 +651,9 @@ const MONTH_IDX = {'jan':0,'feb':1,'mar':2,'apr':3,'mei':4,'may':4,'jun':5,'jul'
 let RAW = [];          // cleaned row objects
 let RAW_PREV = [];     // data historis tahun lalu (2025)
 let trendView = 'tot'; // tot | nab | dit | all
-let currentSite = '__ALL__';
+// Filter site multi pilih: kosong = Semua Site. siteGroupsMap = { NDC:[site,...], ... } dari data 2026
+const selectedSites = new Set();
+let siteGroupsMap = {};
 let sortKey = 'tgl', sortDir = -1;
 
 function norm(s){ return (s||'').toString().replace(/\r?\n/g,' ').replace(/\s+/g,' ').trim().toLowerCase(); }
@@ -770,7 +784,7 @@ function mapCsv(res){
         const derivedBulan = bulanKeyFromDate(o.tglDate);
         o.bulan = derivedBulan || (o.bulan||'').toString().trim();
         o.nopol = (o.nopol||'').toString().trim();
-        o.lokasi = (o.lokasi||'').toString().trim();
+        o.lokasi = (o.lokasi||'').toString().trim().replace(/\s+/g,' ');
         o.namaHub = (o.namaHub||'').toString().trim();
         // lokasi kejadian sebenarnya (teks bebas) → seragamkan: huruf kapital semua seperti Site MPP, spasi setelah titik/koma
         o.tkp = (o.tkp||'').toString().toUpperCase().replace(/([.,])(?=\S)/g,'$1 ').replace(/\s+/g,' ').trim();
@@ -835,45 +849,88 @@ function buildSidebar(){
     groups[g] = groups[g] || new Set();
     groups[g].add(r.lokasiDetail);
   });
+  const openGroups = new Set([...document.querySelectorAll('.sb-group-head.open')].map(n => n.dataset.group));
+  siteGroupsMap = {};
+  Object.keys(groups).sort().forEach(g => siteGroupsMap[g] = [...groups[g]].sort());
+  // setelah Refresh: pilihan tetap, kecuali site yang sudah tidak ada di data
+  const known = new Set(Object.values(siteGroupsMap).flat());
+  [...selectedSites].forEach(x => { if(!known.has(x)) selectedSites.delete(x); });
+
   const wrap = document.getElementById('siteGroups');
   wrap.innerHTML = '';
-  Object.keys(groups).sort().forEach(g => {
-    const sites = [...groups[g]].sort();
+  Object.keys(siteGroupsMap).forEach(g => {
     const total = RAW.filter(r => r.lokasi.split(' ')[0]===g).length;
     const div = document.createElement('div');
     div.className = 'sb-group';
     div.innerHTML = `
-      <div class="sb-group-head" onclick="toggleGroup(this)">
-        <span><span class="caret">▶</span> ${g}</span>
+      <div class="sb-group-head" data-group="${escAttr(g)}">
+        <button type="button" class="sb-caret" aria-expanded="false" aria-label="Buka/tutup ${escAttr(g)}"><span class="caret" style="display:inline-block">▶</span></button>
+        <label class="sb-chk"><input type="checkbox" data-group="${escAttr(g)}"><span>${escAttr(g)}</span></label>
         <span class="cnt">${total}</span>
       </div>
-      <div class="sb-sub-wrap">
-        ${sites.map(s => `<span class="sb-sub" data-site="${s}" onclick="event.stopPropagation(); selectSite('${s.replace(/'/g,"\\'")}', this)">${s.replace(g,'').trim() || s}</span>`).join('')}
+      <div class="sb-sub-wrap" style="visibility:hidden">
+        ${siteGroupsMap[g].map(x => `<label class="sb-sub sb-chk"><input type="checkbox" data-site="${escAttr(x)}"><span>${escAttr(x.replace(g,'').trim() || x)}</span></label>`).join('')}
       </div>`;
-    // clicking the group label itself (not caret) filters to whole group
-    div.querySelector('.sb-group-head').addEventListener('click', (e) => {
-      selectSite('__GROUP__' + g, div.querySelector('.sb-group-head'));
-    });
+    const head = div.querySelector('.sb-group-head');
+    div.querySelector('.sb-caret').addEventListener('click', () => toggleGroup(head));
     wrap.appendChild(div);
+    if(openGroups.has(g)) toggleGroup(head);
   });
   document.getElementById('cnt-all').textContent = RAW.length;
+  syncSiteUI();
 }
-function toggleGroup(el){
-  el.classList.toggle('open');
-  const subWrap = el.nextElementSibling;
-  subWrap.style.maxHeight = subWrap.style.maxHeight ? '' : subWrap.scrollHeight + 'px';
+function escAttr(x){ return String(x).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function toggleGroup(head){
+  const open = head.classList.toggle('open');
+  const subWrap = head.nextElementSibling;
+  subWrap.style.maxHeight = open ? subWrap.scrollHeight + 'px' : '';
+  subWrap.style.visibility = open ? '' : 'hidden';
+  head.querySelector('.sb-caret').setAttribute('aria-expanded', open);
 }
-function selectSite(site, el){
-  currentSite = site;
-  document.querySelectorAll('.sb-item, .sb-sub, .sb-group-head').forEach(n => n.classList.remove('active'));
-  if(el) el.classList.add('active');
-  let label = 'Semua Site';
-  if(site==='__ALL__') label = 'Semua Site';
-  else if(site.startsWith('__GROUP__')) label = site.replace('__GROUP__','') + ' (semua)';
-  else label = site;
-  document.getElementById('siteLabel').textContent = label;
-  render();
+function isGroupFull(g){ return !!siteGroupsMap[g] && siteGroupsMap[g].every(x => selectedSites.has(x)); }
+// Grup yang tercentang penuh dicocokkan per grup, supaya site 2025 yang tidak muncul di 2026 tetap terhitung
+function matchSite(r){
+  return !selectedSites.size || selectedSites.has(r.lokasiDetail) || isGroupFull(r.lokasi.split(' ')[0]);
 }
+function setGroup(g, on){ (siteGroupsMap[g]||[]).forEach(x => on ? selectedSites.add(x) : selectedSites.delete(x)); }
+function siteChanged(){ syncSiteUI(); render(); }
+function resetSites(){ selectedSites.clear(); siteChanged(); }
+function syncSiteUI(){
+  const all = !selectedSites.size;
+  document.getElementById('chkAll').checked = all;
+  document.getElementById('siteAll').classList.toggle('active', all);
+  document.querySelectorAll('#siteGroups input[data-site]').forEach(i => {
+    i.checked = selectedSites.has(i.dataset.site);
+    i.closest('.sb-sub').classList.toggle('active', i.checked);
+  });
+  const chips = [], names = [];
+  document.querySelectorAll('#siteGroups input[data-group]').forEach(i => {
+    const g = i.dataset.group, picked = siteGroupsMap[g].filter(x => selectedSites.has(x)), full = isGroupFull(g);
+    i.checked = full;
+    i.indeterminate = picked.length>0 && !full;
+    i.closest('.sb-group-head').classList.toggle('active', picked.length>0);
+    if(full && picked.length>1){ names.push(g + ' (semua)'); chips.push(`<button type="button" class="site-chip" data-group="${escAttr(g)}" title="Hapus dari filter">${escAttr(g)} (semua) ✕</button>`); }
+    else picked.forEach(x => { names.push(x); chips.push(`<button type="button" class="site-chip" data-site="${escAttr(x)}" title="Hapus dari filter">${escAttr(x)} ✕</button>`); });
+  });
+  const label = document.getElementById('siteLabel');
+  label.textContent = all ? 'Semua Site' : names.length===1 ? names[0] : selectedSites.size + ' site dipilih';
+  label.title = names.join(', ');
+  document.getElementById('siteChips').innerHTML = all ? '' : chips.join('') + '<button type="button" class="site-chip reset" data-reset="1">Reset</button>';
+}
+document.getElementById('siteGroups').addEventListener('change', e => {
+  const d = e.target.dataset;
+  if(d.group) setGroup(d.group, !isGroupFull(d.group));
+  else if(d.site) selectedSites.has(d.site) ? selectedSites.delete(d.site) : selectedSites.add(d.site);
+  else return;
+  siteChanged();
+});
+document.getElementById('siteChips').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  if(b.dataset.reset) selectedSites.clear();
+  else if(b.dataset.group) setGroup(b.dataset.group, false);
+  else selectedSites.delete(b.dataset.site);
+  siteChanged();
+});
 
 function populateBulanFilter(){
   const sel = document.getElementById('bulanFilter');
@@ -896,14 +953,7 @@ function filterByPeriod(rows){
 }
 // Rows for KPI / tables / most charts: respects site + explicit date range or bulan selection as before.
 function getFiltered(){
-  let rows = RAW;
-  if(currentSite==='__ALL__'){ /* no-op */ }
-  else if(currentSite.startsWith('__GROUP__')){
-    const g = currentSite.replace('__GROUP__','');
-    rows = rows.filter(r => r.lokasi.split(' ')[0]===g);
-  } else {
-    rows = rows.filter(r => r.lokasiDetail === currentSite);
-  }
+  let rows = RAW.filter(matchSite);
   const bulan = document.getElementById('bulanFilter').value;
   if(bulan && bulan!=='__ALL__'){
     rows = rows.filter(r => r.bulan === bulan);
@@ -921,14 +971,7 @@ function getFiltered(){
 // "from" lower bound on purpose, so Jan..Aug stay visible even when the date
 // picker is narrowed to a few days in Sep). Site filter still applies.
 function getTrendRows(){
-  let rows = RAW;
-  if(currentSite==='__ALL__'){ /* no-op */ }
-  else if(currentSite.startsWith('__GROUP__')){
-    const g = currentSite.replace('__GROUP__','');
-    rows = rows.filter(r => r.lokasi.split(' ')[0]===g);
-  } else {
-    rows = rows.filter(r => r.lokasiDetail === currentSite);
-  }
+  let rows = RAW.filter(matchSite);
 
   const bulan = document.getElementById('bulanFilter').value;
   let effectiveTo = null;
@@ -1216,7 +1259,7 @@ function render(){
   const rateCnt = {}; rateRows.forEach(r=>{ rateCnt[r.bu]=(rateCnt[r.bu]||0)+1; });
   const rateBU = Object.keys(FLEET_PER_BU).map(b=>({ b, n:rateCnt[b]||0, u:FLEET_PER_BU[b], v: FLEET_PER_BU[b] ? (rateCnt[b]||0)/FLEET_PER_BU[b]*100 : 0 }))
     .sort((x,y)=>y.v-x.v);
-  document.getElementById('buRateHint').textContent = 'Case ÷ jumlah armada BU (Master Armada) × 100 — semua site, periode terpilih' + (currentSite==='__ALL__' ? '' : ' (filter site tidak berlaku di chart ini)');
+  document.getElementById('buRateHint').textContent = 'Case ÷ jumlah armada BU (Master Armada) × 100 — semua site, periode terpilih' + (!selectedSites.size ? '' : ' (filter site tidak berlaku di chart ini)');
   upsertChart('chartBURate', { type:'bar', data:{ labels:rateBU.map(x=>x.b), datasets:[{ label:'Per 100 unit', data:rateBU.map(x=>+x.v.toFixed(1)),
     backgroundColor:rateBU.map((x,i)=>['#2f5bff','rgba(47,91,255,.65)','rgba(47,91,255,.4)'][i]||'rgba(47,91,255,.4)'), borderRadius:4,
     datalabels:{ anchor:'end', align:'right', offset:4, color:'#1b2358', formatter:(v)=>v.toFixed(1).replace('.',',') } }] },
@@ -1285,10 +1328,7 @@ function render(){
 
 // Baris tahun lalu yang mengikuti filter site aktif
 function prevRowsForSite(){
-  let rows = RAW_PREV;
-  if(currentSite==='__ALL__') return rows;
-  if(currentSite.startsWith('__GROUP__')){ const g=currentSite.replace('__GROUP__',''); return rows.filter(r=>r.lokasi.split(' ')[0]===g); }
-  return rows.filter(r=>r.lokasiDetail===currentSite);
+  return RAW_PREV.filter(matchSite);
 }
 function monthSeries(rows, kat){
   const out = Array(12).fill(0);
@@ -1512,8 +1552,8 @@ document.querySelectorAll('thead th[data-key]').forEach(th=>{
 // =================== MENU & SLIDE PRESENTASI ===================
 let currentView = 'dashboard';
 // Klik site/sub-site saat di menu Training -> balik ke Dashboard dengan filter site tsb
-document.querySelector('.sidebar').addEventListener('click',e=>{
-  if(currentView==='training' && e.target.closest('.sb-item,.sb-sub')) setTimeout(()=>showView('dashboard'),0);
+document.querySelector('.sidebar').addEventListener('change',e=>{
+  if(currentView==='training' && e.target.matches('input[type=checkbox]')) setTimeout(()=>showView('dashboard'),0);
 });
 let slideIdx = 0, slideCount = 0;
 const C_INT = '#e03a3e', C_EXT = '#2f5bff', C_TOT = '#0ea5a4';
